@@ -1,0 +1,158 @@
+'use client';
+// Small shared pieces for the Developer packages screens (/developers…). Builds on the admin
+// tokens in components/automations/ui.js so these pages look like the rest of the admin.
+import { useCallback, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import { T, CARD, Banner } from '@/components/automations/ui';
+import { SAMPLE_NOTE, COUNTRY_NAMES } from '@/lib/devPackagesMock';
+
+export function SampleNote() {
+  return <Banner tone="warning">{SAMPLE_NOTE}</Banner>;
+}
+
+// Links between the three Developer pages.
+const NAV = [['/developers', 'Approvals'], ['/developers/accounts', 'Developer accounts'], ['/developers/plans', 'Plans, prices & coupons']];
+export function DevNav() {
+  const path = usePathname();
+  return (
+    <div className="flex items-center gap-5 border-b overflow-x-auto" style={{ borderColor: T.borderLight }}>
+      {NAV.map(([href, label]) => {
+        const on = path === href;
+        return (
+          <Link key={href} href={href} className="pb-2.5 -mb-px text-[13.5px] font-semibold border-b-2 whitespace-nowrap transition-colors"
+            style={on ? { borderColor: T.textPrimary, color: T.textPrimary } : { borderColor: 'transparent', color: T.textSecondary }}>
+            {label}
+          </Link>
+        );
+      })}
+    </div>
+  );
+}
+
+export function CountryTag({ cc }) {
+  return (
+    <span title={COUNTRY_NAMES[cc] || cc} className="font-mono text-[10px] uppercase tracking-label px-1.5 py-0.5 rounded"
+      style={{ background: T.bgSurface, color: T.textBody, border: `1px solid ${T.borderLight}` }}>{cc}</span>
+  );
+}
+
+// toast: const [toast, show] = useToast(); … show('Approved'); … <Toast toast={toast} />
+export function useToast() {
+  const [toast, setToast] = useState(null);
+  const timer = useRef(null);
+  const show = useCallback((text, tone = 'ok') => {
+    setToast({ text, tone, id: Date.now() });
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setToast(null), 2800);
+  }, []);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  return [toast, show];
+}
+export function Toast({ toast }) {
+  if (!toast) return null;
+  return (
+    <div role="status" className="fixed bottom-5 right-5 z-[200] max-w-[360px] text-[13px] font-medium px-4 py-3 rounded-[12px] shadow-lg"
+      style={toast.tone === 'error' ? { background: T.danger, color: '#fff' } : { background: T.primary, color: '#fff' }}>
+      {toast.text}
+    </div>
+  );
+}
+
+// Right-side panel. Full width on a phone.
+export function Drawer({ open, title, sub, onClose, children, footer, width = 560 }) {
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = (e) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+  if (!open) return null;
+  return (
+    <div className="fixed inset-0 z-[110]">
+      <div className="absolute inset-0 bg-ink/30" onClick={onClose} />
+      <aside className="absolute right-0 top-0 h-full w-full bg-white flex flex-col shadow-xl" style={{ maxWidth: width }}>
+        <div className="px-5 py-4 border-b flex items-start justify-between gap-3" style={{ borderColor: T.borderLight }}>
+          <div className="min-w-0">
+            <h2 className="text-[17px] font-bold truncate" style={{ color: T.textPrimary }}>{title}</h2>
+            {sub ? <div className="text-[12.5px] mt-0.5" style={{ color: T.textSecondary }}>{sub}</div> : null}
+          </div>
+          <button type="button" onClick={onClose} aria-label="Close" className="w-8 h-8 shrink-0 rounded-full flex items-center justify-center text-[18px] hover:bg-ink/5" style={{ color: T.textSecondary }}>×</button>
+        </div>
+        <div className="flex-1 overflow-y-auto px-5 py-4 space-y-5 cl-scroll">{children}</div>
+        {footer ? <div className="px-5 py-3 border-t flex flex-wrap gap-2 justify-end" style={{ borderColor: T.borderLight }}>{footer}</div> : null}
+      </aside>
+    </div>
+  );
+}
+
+// A table in its own scrolling box (never makes the page scroll sideways).
+export function TableBox({ head, minWidth = 900, children, empty }) {
+  return (
+    <div className="bg-white overflow-hidden" style={CARD}>
+      <div className="overflow-x-auto cl-scroll">
+        <table className="w-full" style={{ minWidth }}>
+          <thead style={{ background: T.bgSurface, borderBottom: `1px solid ${T.borderLight}` }}>
+            <tr>
+              {head.map((h, i) => (
+                <th key={i} className="px-4 py-2.5 text-[10px] font-semibold uppercase tracking-wider text-left whitespace-nowrap" style={{ color: T.textSecondary }}>{h}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {children}
+            {empty ? <tr><td colSpan={head.length} className="px-6 py-10 text-center text-[13px]" style={{ color: T.textMuted }}>{empty}</td></tr> : null}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+export function Field({ label, help, children }) {
+  return (
+    <label className="block">
+      <span className="block text-[12.5px] font-semibold mb-1" style={{ color: T.textPrimary }}>{label}</span>
+      {children}
+      {help ? <span className="block text-[11.5px] mt-1" style={{ color: T.textSecondary }}>{help}</span> : null}
+    </label>
+  );
+}
+
+// Label / value rows inside a drawer section.
+export function InfoList({ rows }) {
+  return (
+    <dl className="grid grid-cols-[minmax(110px,150px)_1fr] gap-x-3 gap-y-1.5 text-[13px]">
+      {rows.filter(Boolean).map(([k, v]) => (
+        <div key={k} className="contents">
+          <dt style={{ color: T.textMuted }}>{k}</dt>
+          <dd className="min-w-0 break-words" style={{ color: T.textBody }}>{v ?? '—'}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+export function Section({ title, aside, children }) {
+  return (
+    <section>
+      <div className="flex items-center justify-between gap-2 mb-2">
+        <h3 className="text-[11px] font-mono uppercase tracking-label" style={{ color: T.textMuted }}>{title}</h3>
+        {aside}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+export function Stat({ label, value, hint }) {
+  return (
+    <div className="rounded-[14px] p-4" style={CARD}>
+      <div className="text-[11px] font-mono uppercase tracking-label" style={{ color: T.textMuted }}>{label}</div>
+      <div className="text-[22px] font-bold tracking-head mt-1" style={{ color: T.textPrimary }}>{value}</div>
+      {hint ? <div className="text-[11.5px] mt-0.5" style={{ color: T.textSecondary }}>{hint}</div> : null}
+    </div>
+  );
+}
+
+export const actBtn = 'inline-flex items-center justify-center text-[12px] font-medium px-2.5 py-1 rounded-full border transition-colors hover:bg-ink/5 whitespace-nowrap disabled:opacity-40';

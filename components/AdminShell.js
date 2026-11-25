@@ -42,6 +42,11 @@ const GROUPS = [
     ['/bots', 'Bots', 'bolt'],
     ['/ai-usage', 'AI usage', 'chart'],
   ] },
+  { key: 'developers', label: 'Developers', icon: 'home', items: [
+    ['/developers', 'Approvals', 'shield'],
+    ['/developers/accounts', 'Developer accounts', 'users'],
+    ['/developers/plans', 'Plans, prices & coupons', 'card'],
+  ] },
   { key: 'money', label: 'Money', icon: 'card', items: [
     ['/earnings', 'Earnings', 'card'],
     ['/paid-features', 'Paid features', 'card'],
@@ -212,7 +217,9 @@ export default function AdminShell({ admin, pages = null, lang = 'es', countries
   // '/email' = unread info@ conversations of the types chosen in Email → Settings → Sidebar badge.
   const BADGE = { '/reports': unread.reports, '/feedbacks': unread.feedbacks, '/inbox': unread.inbox, '/alerts': unread.alerts, '/email': unread.email };
 
-  const isActive = (href) => (href === '/' ? path === '/' : path === href || path.startsWith(href + '/'));
+  // '/developers' has sub-pages of its own in the sidebar, so it only lights up on its exact path.
+  const EXACT = ['/developers'];
+  const isActive = (href) => (href === '/' || EXACT.includes(href) ? path === href : path === href || path.startsWith(href + '/'));
   const activeGroup = groups.find((g) => g.items.some(([href]) => isActive(href)))?.key || null;
 
   // Which sections the admin opened (remembered in this browser). The current page's section is always open.

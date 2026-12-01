@@ -38,6 +38,7 @@ export default async function DashboardLayout({ children }) {
       lang={getLang()}
       countries={countries}
       activeCountry={active}
+      envLabel={process.env.ADMIN_ENV_LABEL || null}
     >
       {children}
     </AdminShell>

@@ -139,7 +139,7 @@ export default function DeveloperApprovalsPage() {
       <PageHeader title="Developer approvals"
         sub={<span className="inline-flex flex-wrap items-center gap-2">Approve developers and every new project before it goes live on Casa-Libre. {country ? <CountryTag cc={country} /> : null}{data?.mode ? <span className="text-[11.5px]" style={{ color: T.textMuted }}>mode: {data.mode}</span> : null}</span>} />
       <DevNav />
-      {data?.pending ? <PendingSetup country={country} /> : null}
+      {data?.pending === true ? <PendingSetup country={country} /> : null}
       {error ? <Banner>Could not load: {error}</Banner> : null}
       <ResultPanel result={result} onClose={() => setResult(null)} />
 

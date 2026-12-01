@@ -97,7 +97,7 @@ export default function DeveloperAccountsPage() {
     <div className="space-y-5">
       <PageHeader title="Developer accounts" sub={<span className="inline-flex flex-wrap items-center gap-2">Plans, subscriptions, invoices and projects of every developer. {country ? <CountryTag cc={country} /> : null}</span>} />
       <DevNav />
-      {data?.pending ? <PendingSetup country={country} /> : null}
+      {data?.pending === true ? <PendingSetup country={country} /> : null}
       {error ? <Banner>Could not load: {error}</Banner> : null}
       <ResultPanel result={result} onClose={() => setResult(null)} />
 

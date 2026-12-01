@@ -92,7 +92,7 @@ export default function DeveloperPlansPage() {
     <div className="space-y-5">
       <PageHeader title="Plans, prices & coupons" sub={<span className="inline-flex flex-wrap items-center gap-2">What developers pay and what each plan includes. {country ? <CountryTag cc={country} /> : null}</span>} action={form ? saveBar : null} />
       <DevNav />
-      {data?.pending ? <PendingSetup country={country} /> : null}
+      {data?.pending === true ? <PendingSetup country={country} /> : null}
       {error ? <Banner>Could not load: {error}</Banner> : null}
       {data?.config?.missing && !data?.pending ? <Banner tone="warning">No settings row in this country yet — saving creates it.</Banner> : null}
       <ResultPanel result={result} onClose={() => setResult(null)} />

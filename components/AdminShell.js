@@ -193,7 +193,7 @@ function Icon({ name }) {
 }
 
 // pages: the page keys this member's role includes (Team → Page access), or null for every page.
-export default function AdminShell({ admin, pages = null, lang = 'es', countries = [], activeCountry, children }) {
+export default function AdminShell({ admin, pages = null, lang = 'es', countries = [], activeCountry, envLabel = null, children }) {
   const [open, setOpen] = useState(false);
   const path = usePathname();
   const router = useRouter();
@@ -402,7 +402,9 @@ export default function AdminShell({ admin, pages = null, lang = 'es', countries
           >
             <span className="font-mono text-[10px] uppercase tracking-label px-1.5 py-0.5 rounded bg-ink text-paper">{activeObj.code}</span>
             <span className="font-semibold">Viewing {activeObj.label}</span>
-            <span className="text-ink/50">— every screen &amp; action applies to this country&apos;s database.</span>
+            {envLabel
+              ? <><span className="font-mono text-[10px] uppercase tracking-label px-1.5 py-0.5 rounded" style={{ background: '#E8590C', color: '#fff' }}>{envLabel}</span><span className="text-ink/60">— test database only: nothing here touches the live sites.</span></>
+              : <span className="text-ink/50">— every screen &amp; action applies to this country&apos;s database.</span>}
           </div>
         )}
 

@@ -29,6 +29,7 @@ async function handle(req) {
       const rows = await dbFor(cc).select('scrape_sources', 'select=key,config,last_run_at&cron_enabled=eq.true&is_active=eq.true&order=key.asc');
       plan[cc] = rows
         .filter((s) => !(s.config && s.config.cron_paused))
+        .filter((s) => !(Date.parse((s.config && s.config.cost_guard && s.config.cost_guard.until) || '') > Date.now()))   // paused by the cost limit today
         .filter((s) => force || !s.last_run_at || Date.now() - Date.parse(s.last_run_at) > RECENT_MS)
         .map((s) => s.key);
     } catch (e) { plan[cc] = { error: String(e?.message || e).slice(0, 160) }; }

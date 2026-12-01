@@ -31,7 +31,7 @@ test('over the hourly limit → the run stops and the source is switched off onc
   const kills = [];
   const b = makeCostBreaker('remax_bo', fakeSelect({ usage: [{ calls: 1200, created_at: ago(20) }] }), { onKill: async (r, st) => kills.push([r, st.hour]), now: () => NOW, limits: L });
   const r1 = await b.shouldAbort();
-  assert.match(r1, /cost limit: "remax_bo" used 1200 paid Google calls in the last hour \(limit 1000\)/);
+  assert.match(r1, /cost limit: "remax_bo" used 1200 paid Google calls in the last hour \(limit 1000\) — run stopped, scraper paused/);
   assert.equal(await b.shouldAbort(), r1);
   assert.equal(kills.length, 1);
   assert.equal(kills[0][1], 1200);
@@ -47,4 +47,12 @@ test('under the limits → the run goes on; a switched-off source still stops (k
 test('a usage read error never stops a run by itself', async () => {
   const b = makeCostBreaker('x', async (t) => { if (t === 'api_usage_log') throw new Error('down'); return [{ cron_enabled: true }]; }, { now: () => NOW, limits: L });
   assert.equal(await b.shouldAbort(), null);
+});
+
+test('paused by the cost limit: runs stop at once until the pause ends, then go on (never dead)', async () => {
+  const sel = (until) => async (t) => (t === 'scrape_sources' ? [{ cron_enabled: true, config: { cost_guard: { until } } }] : []);
+  const paused = makeCostBreaker('remax_py', sel(new Date(NOW + 3600_000).toISOString()), { now: () => NOW, limits: L });
+  assert.match(await paused.shouldAbort(), /paused by the cost limit until/);
+  const after = makeCostBreaker('remax_py', sel(new Date(NOW - 60_000).toISOString()), { now: () => NOW, limits: L });
+  assert.equal(await after.shouldAbort(), null);
 });

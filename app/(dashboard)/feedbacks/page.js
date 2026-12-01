@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useMarkSeen, isNewSince } from '@/components/unread';
 import PreviewEnglish from '@/components/PreviewEnglish';
 import { botReason } from '@/lib/feedbackBot';
-import { Star, MessageSquare, User } from 'lucide-react';
+import { Star, MessageSquare, User, CheckCircle2, Circle } from 'lucide-react';
 
 const T = {
   textPrimary: '#111111',
@@ -23,6 +23,48 @@ const fmtDate = (v) => {
   catch { return '—'; }
 };
 
+// Resolved / Not resolved + what was done (saved per country, lib/feedbackStatus.js). The AI
+// reports read the same status, so a handled complaint stops showing up as open.
+function StatusCell({ row, onSaved }) {
+  const st = row.status || null;
+  const [note, setNote] = useState(st?.note || '');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  useEffect(() => { setNote(row.status?.note || ''); }, [row.status?.note]);
+  async function save(resolved, n = note) {
+    setBusy(true); setErr('');
+    try {
+      const res = await fetch('/api/feedbacks', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: row.id, resolved, note: n }) });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || 'Save failed');
+      onSaved(row.id, j.status || null);
+    } catch (e) { setErr(String(e.message || e)); }
+    finally { setBusy(false); }
+  }
+  const resolved = !!st?.resolved;
+  const noteChanged = (note || '').trim() !== (st?.note || '');
+  return (
+    <div className="space-y-1.5 min-w-[210px]">
+      <button type="button" disabled={busy} onClick={() => save(!resolved)} aria-pressed={resolved}
+        className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold px-2.5 py-1 rounded-full border disabled:opacity-50"
+        title={resolved ? 'Click to mark as not resolved' : 'Click to mark as resolved'}
+        style={resolved ? { background: '#E8F3EC', color: '#1F6B3A', borderColor: '#BFDCC9' } : { background: '#FBEDEA', color: '#A1392B', borderColor: '#EFC9C2' }}>
+        {resolved ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Circle className="w-3.5 h-3.5" />}
+        {resolved ? 'Resolved' : 'Not resolved'}
+      </button>
+      <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} maxLength={1000} placeholder="What was done…"
+        className="w-full text-[11.5px] px-2 py-1 rounded-md border resize-y" style={{ borderColor: T.borderLight, color: T.textBody }} />
+      {noteChanged ? (
+        <button type="button" disabled={busy} onClick={() => save(resolved)} className="text-[11px] font-semibold px-2 py-0.5 rounded-md disabled:opacity-50" style={{ background: T.textPrimary, color: '#fff' }}>
+          {busy ? 'Saving…' : 'Save note'}
+        </button>
+      ) : null}
+      {st?.by || st?.at ? <p className="text-[10.5px]" style={{ color: T.textMuted }}>{resolved ? 'Resolved' : 'Updated'}{st?.by ? ` by ${st.by}` : ''}{st?.at ? ` · ${fmtDate(st.at)}` : ''}</p> : null}
+      {err ? <p className="text-[10.5px]" style={{ color: '#A1392B' }}>{err}</p> : null}
+    </div>
+  );
+}
+
 const Stars = ({ n }) => (
   <span className="inline-flex items-center gap-0.5" title={`${n}/5`}>
     {[1, 2, 3, 4, 5].map((i) => (
@@ -39,6 +81,8 @@ export default function FeedbacksPage() {
   // Bots (Google Play's pre-launch robot and similar, lib/feedbackBot.js) stay on the page with a
   // Bot tag, but are hidden by default and never count in the numbers.
   const [who, setWho] = useState('people');
+  // Status filter: open complaints first; resolved ones are one click away.
+  const [state, setState] = useState('all');
   // Opening the page clears MY unread badge; rows newer than my last visit get a New tag.
   const seenSince = useMarkSeen('feedbacks');
 
@@ -53,6 +97,7 @@ export default function FeedbacksPage() {
     finally { setLoading(false); }
   }
   useEffect(() => { fetchRows(); }, []);
+  const onSaved = (id, status) => setRows((rs) => rs.map((r) => (String(r.id) === String(id) ? { ...r, status } : r)));
 
   const tagged = useMemo(() => rows.map((r) => ({ ...r, bot: botReason(r) })), [rows]);
   const people = useMemo(() => tagged.filter((r) => !r.bot), [tagged]);
@@ -64,7 +109,10 @@ export default function FeedbacksPage() {
     return { total, avg };
   }, [people]);
 
-  const pool = who === 'bots' ? tagged.filter((r) => r.bot) : who === 'everyone' ? tagged : people;
+  const byWho = who === 'bots' ? tagged.filter((r) => r.bot) : who === 'everyone' ? tagged : people;
+  const isRes = (r) => !!r.status?.resolved;
+  const openCount = byWho.filter((r) => !isRes(r)).length;
+  const pool = state === 'open' ? byWho.filter((r) => !isRes(r)) : state === 'resolved' ? byWho.filter(isRes) : byWho;
   const shown = tab === 'all' ? pool : pool.filter((r) => Number(r.rating) === Number(tab));
 
   const Stat = ({ label, value }) => (
@@ -94,6 +142,13 @@ export default function FeedbacksPage() {
         ))}
       </div>
 
+      <div role="group" aria-label="Status" className="inline-flex gap-1 p-1 rounded-full" style={{ background: '#fff', border: `1px solid ${T.borderLight}` }}>
+        {[['all', 'All', byWho.length], ['open', 'Not resolved', openCount], ['resolved', 'Resolved', byWho.length - openCount]].map(([k, label, n]) => (
+          <button key={k} type="button" aria-pressed={state === k} onClick={() => setState(k)} className="text-[12.5px] font-medium px-3.5 py-1.5 rounded-full"
+            style={state === k ? { background: T.textPrimary, color: '#fff' } : { color: T.textSecondary }}>{label} <span className="tabular-nums opacity-70">{n}</span></button>
+        ))}
+      </div>
+
       <div className="flex items-center gap-1.5 flex-wrap">
         {[['all', 'All'], ['5', '5★'], ['4', '4★'], ['3', '3★'], ['2', '2★'], ['1', '1★']].map(([k, label]) => {
           const on = tab === k;
@@ -111,10 +166,10 @@ export default function FeedbacksPage() {
 
       <div className="bg-white overflow-hidden" style={CARD}>
         <div className="cl-scroll" style={{ maxHeight: 600, overflow: 'auto' }}>
-          <table className="w-full min-w-[900px]">
+          <table className="w-full min-w-[1120px]">
             <thead className="sticky top-0 z-10" style={{ background: T.bgSurface, borderBottom: `1px solid ${T.borderLight}` }}>
               <tr>
-                {['User', 'Rating', 'Comment', 'Source', 'When'].map((h, i) => (
+                {['User', 'Rating', 'Comment', 'Status', 'Source', 'When'].map((h, i) => (
                   <th key={i} className="px-4 py-2.5 text-[10px] font-semibold uppercase tracking-wider text-left" style={{ color: T.textSecondary, background: T.bgSurface }}>{h}</th>
                 ))}
               </tr>
@@ -123,14 +178,14 @@ export default function FeedbacksPage() {
               {loading ? (
                 [...Array(5)].map((_, i) => (
                   <tr key={i} className="border-b animate-pulse" style={{ borderColor: T.borderLight }}>
-                    {[...Array(5)].map((__, j) => (<td key={j} className="px-4 py-3"><div className="h-3 rounded" style={{ width: j === 2 ? '220px' : '80px', background: T.bgSurface }} /></td>))}
+                    {[...Array(6)].map((__, j) => (<td key={j} className="px-4 py-3"><div className="h-3 rounded" style={{ width: j === 2 ? '220px' : '80px', background: T.bgSurface }} /></td>))}
                   </tr>
                 ))
               ) : error ? (
-                <tr><td colSpan={5} className="px-6 py-12 text-center text-sm" style={{ color: T.textMuted }}>Couldn&apos;t load feedback. Check the DB connection.</td></tr>
+                <tr><td colSpan={6} className="px-6 py-12 text-center text-sm" style={{ color: T.textMuted }}>Couldn&apos;t load feedback. Check the DB connection.</td></tr>
               ) : shown.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="px-6 py-12 text-center">
+                  <td colSpan={6} className="px-6 py-12 text-center">
                     <MessageSquare className="w-10 h-10 mx-auto mb-3" style={{ color: T.borderLight }} />
                     <p className="text-sm font-medium" style={{ color: T.textSecondary }}>No feedback yet</p>
                     <p className="text-xs mt-1" style={{ color: T.textMuted }}>Ratings and comments from users will show up here.</p>
@@ -156,6 +211,7 @@ export default function FeedbacksPage() {
                     <PreviewEnglish text={r.message} />
                     {r.bot ? <p className="text-[11px] mt-1" style={{ color: T.textMuted }}>Detected as a bot: {r.bot}</p> : null}
                   </td>
+                  <td className="px-4 py-3 align-top"><StatusCell row={r} onSaved={onSaved} /></td>
                   <td className="px-4 py-3 text-xs capitalize" style={{ color: T.textMuted }}>{r.source || 'site'}</td>
                   <td className="px-4 py-3 text-xs whitespace-nowrap" style={{ color: T.textMuted }}>{fmtDate(r.created_at)}</td>
                 </tr>

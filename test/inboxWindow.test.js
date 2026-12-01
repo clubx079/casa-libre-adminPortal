@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  windowOf, dueConversations, decideSale, decideFollowUp, salesBlocked, asksToStop, goalFor, goalDoneSince,
+  windowOf, dueConversations, decideSale, decideFollowUp, salesBlocked, goalFor, goalDoneSince,
   saleRef, windowRef, windowKey, saleKey, teamWrote,
 } from '../lib/inboxWindowCore.js';
 import { aiLink } from '../lib/aiLinks.js';
@@ -55,12 +55,14 @@ describe('rule 1 — thanks / reaction → ONE sales reply', () => {
     const m = [inn('b1', 1, 'SÍ', { type: 'button' }), out('w1', 0.9, 'https://casa-libre.com.py/r/si-ag?r=x'), inn('t1', 0.5, 'gracias')];
     expect(decideSale({ kind: 'ack', conv: conv(), messages: m, kinds: kinds({ b1: 'button', t1: 'ack' }), now }).reason).toBe('website_answered');
   });
-  it('never: BAJA / opted out / DNC / asked to stop / team handling', () => {
+  it('never: opted out (BAJA button) / DNC / Bot off / team handling — and never because of words they wrote', () => {
     const base = { kind: 'ack', messages: msgs, now };
     expect(decideSale({ ...base, conv: conv({ tags: ['do-not-contact'] }) }).reason).toBe('do_not_contact');
     expect(decideSale({ ...base, conv: conv({ opt_in_status: 'opted_out' }) }).reason).toBe('opted_out');
     expect(decideSale({ ...base, conv: conv(), user: { whatsapp_opted_out_at: at(100) } }).reason).toBe('opted_out');
-    expect(decideSale({ ...base, conv: conv(), messages: [inn('x', 50, 'no me escriban más'), ...msgs] }).reason).toBe('asked_to_stop');
+    expect(decideSale({ ...base, conv: conv({ tags: ['bot-off'] }) }).reason).toBe('bot_off');
+    // what a person writes never blocks (no stop-word list)
+    expect(decideSale({ ...base, conv: conv(), messages: [inn('x', 50, 'no me escriban más'), ...msgs] }).ok).toBe(true);
     expect(decideSale({ ...base, conv: conv({ tags: ['needs-a-person'] }) }).reason).toBe('team_handling');
     expect(decideSale({ ...base, conv: conv(), messages: [inn('q', 3, '¿precio?'), out('tm', 2, 'Hola, soy Ana', { sent_by: 'ana@casa-libre' }), ...msgs] }).reason).toBe('team_handling');
   });
@@ -73,10 +75,6 @@ describe('who wrote: team vs assistant vs automatic', () => {
     expect(teamWrote(out('m2', 1, '', { template: { name: 'cl_pendiente_pago' } }), new Set())).toBe(false);
     expect(teamWrote(out('m3', 1, 'https://casa-libre.com.py/r/si-ag?r=1'), new Set())).toBe(false);   // the website's SÍ reply
     expect(teamWrote(out('m1', 1, 'Hola'), null)).toBe(false);   // ids unknown → only WhatsApp-side team replies
-  });
-  it('stop words, but not "planta baja"', () => {
-    for (const t of ['BAJA', 'Stop', 'no me escribas', 'No me interesa, gracias', 'dejen de mandar mensajes', 'not interested']) expect(asksToStop(t), t).toBe(true);
-    for (const t of ['casa en planta baja', 'gracias', '¿cuánto cuesta?', 'me interesa publicar']) expect(asksToStop(t), t).toBe(false);
   });
 });
 
@@ -115,14 +113,17 @@ describe('rule 2 — the window-closing follow-up', () => {
     const m2 = [...m, inn('t1', 0.5, 'gracias')];
     expect(decideSale({ kind: 'ack', conv: conv(), messages: m2, kinds: kinds({ b1: 'button', t1: 'ack' }), now }).ok).toBe(true);
   });
-  it('"no me escribió" (past tense: "he didn\'t write to me") is not a stop request (Canell, blocked for good since Nov 12)', () => {
-    for (const t of ['Pero no me escribio', 'Pero no me escribió', 'todavía no me contactaron', 'no me mandó nada', 'no me enviaron el link']) expect(asksToStop(t), t).toBe(false);
-    for (const t of ['no me escriban más', 'no me escribas', 'no me manden mensajes', 'no me contacten']) expect(asksToStop(t), t).toBe(true);
-    const m = [inn('old', 400, 'Pero no me escribió'), ...thread];
-    expect(decideFollowUp({ conv: c, messages: m, kinds: k, now }).ok).toBe(true);
+  it('no stop words: whatever they wrote, the follow-up still goes (Canell was blocked for good by "Pero no me escribió")', () => {
+    for (const t of ['Pero no me escribió', 'no me escriban más', 'No me interesa', 'stop', 'not interested']) {
+      expect(decideFollowUp({ conv: c, messages: [inn('old', 400, t), ...thread], kinds: k, now }).ok, t).toBe(true);
+    }
+    // only what WE set stops it
+    expect(decideFollowUp({ conv: conv({ tags: ['bot-off'] }), messages: thread, kinds: k, now }).reason).toBe('bot_off');
+    expect(decideFollowUp({ conv: conv({ tags: ['do-not-contact'] }), messages: thread, kinds: k, now }).reason).toBe('do_not_contact');
   });
   it('BAJA / DNC / team handling → nothing', () => {
-    expect(decideFollowUp({ conv: c, messages: [...thread, inn('s', 21.05, 'BAJA')], kinds: k, now }).ok).toBe(false);
+    // BAJA button → WhatsApp opts them out (Relay opt_in_status) — that status stops it, not the word
+    expect(decideFollowUp({ conv: conv({ opt_in_status: 'opted_out' }), messages: thread, kinds: k, now }).reason).toBe('opted_out');
     expect(decideFollowUp({ conv: conv({ tags: ['do-not-contact'] }), messages: thread, kinds: k, now }).reason).toBe('do_not_contact');
     expect(decideFollowUp({ conv: c, messages: [...thread, out('tm', 21.5, 'Te llamo mañana')], kinds: k, aiIds: new Set(['a1']), now }).reason).toBe('team_handling');
   });

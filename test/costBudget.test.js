@@ -7,9 +7,9 @@ const NOW = Date.parse('2026-12-01T12:00:00Z');
 const ago = (min) => new Date(NOW - min * 60_000).toISOString();
 const L = { perHour: 1000, perDay: 5000 };
 
-test('limits default to 1000 / hour and 5000 / day, and can be set by env', () => {
-  assert.deepEqual(budgetLimits({}), { perHour: 1000, perDay: 5000 });
-  assert.deepEqual(budgetLimits({ CASALIBRE_SPIKE_CALLS_PER_HOUR: '2000', CASALIBRE_SPIKE_CALLS_PER_DAY: 'x' }), { perHour: 2000, perDay: 5000 });
+test('limits default to 3000 / hour and 15000 / day, and can be set by env', () => {
+  assert.deepEqual(budgetLimits({}), { perHour: 3000, perDay: 15000 });
+  assert.deepEqual(budgetLimits({ CASALIBRE_SPIKE_CALLS_PER_HOUR: '2000', CASALIBRE_SPIKE_CALLS_PER_DAY: 'x' }), { perHour: 2000, perDay: 15000 });
 });
 
 test('counts the last hour and the last 24 hours; older rows are ignored', () => {

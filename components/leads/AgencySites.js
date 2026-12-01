@@ -14,12 +14,13 @@ const CARD = { border: `1px solid ${T.borderLight}`, borderRadius: '14px' };
 const Pill = ({ bg, fg, children, title }) => <span title={title} className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap" style={{ background: bg, color: fg }}>{children}</span>;
 
 // listings on their own site → 'yes' | 'none' | 'down' | 'unchecked' | 'nosite'
-export const siteState = (a) => (!a.website ? 'nosite' : !a.site ? 'unchecked' : !a.site.ok ? 'down' : (a.site.listings || 0) >= 3 ? 'yes' : 'none');
+// a.site can also come from the agency's network office page (no own website): its listings count too
+export const siteState = (a) => (!a.website && !a.site ? 'nosite' : !a.site ? 'unchecked' : !a.site.ok ? 'down' : (a.site.listings || 0) >= 3 ? 'yes' : 'none');
 const onCL = (a) => (a.onCasaLibre?.accounts || 0) + (a.onCasaLibre?.listings || 0) > 0;
 
 function SiteCell({ a }) {
   const s = siteState(a);
-  if (s === 'yes') return <a href={a.site.page || a.website} target="_blank" rel="noreferrer"><Pill bg={T.successSurface} fg={T.success} title="Listing links found on their site">Yes · ~{a.site.listings}</Pill></a>;
+  if (s === 'yes') return <a href={a.site.page || a.website || a.networkUrl} target="_blank" rel="noreferrer"><Pill bg={T.successSurface} fg={T.success} title="Listing links found on their site">Yes · ~{a.site.listings}</Pill></a>;
   if (s === 'none') return <Pill bg={T.bgSurface} fg={T.textSecondary} title="Site works, no listing links found on the home / properties page">None found</Pill>;
   if (s === 'down') return <Pill bg={T.dangerSurface} fg={T.danger} title={`Site did not load (${a.site.status || 'no answer'})`}>Site down</Pill>;
   if (s === 'unchecked') return <span className="text-[11px]" style={{ color: T.textMuted }}>Not checked yet</span>;

@@ -51,3 +51,22 @@ test('listing links are counted once, same site only', () => {
   assert.equal(countListingLinks(html, 'https://x.com/'), 2);
   assert.equal(findListingsPage(html, 'https://x.com/'), 'https://x.com/propiedades');
 });
+
+const REVIEW_ROWS = [
+  { id: '1', category: 'agency', name: 'VIP360 INMOBILIARIA', source_url: 'https://vip360inmobiliaria.com/contacto', phone: '+584244518311' },
+  { id: '2', category: 'agent', name: 'Ana', legal_name: 'VIP360 INMOBILIARIA', source_url: 'https://vip360inmobiliaria.inmo.co/agente/ana', email: 'ana@x.com' },
+  { id: '3', category: 'agency', name: 'AW AGENCY GROUP', source_url: 'https://cimcaracas.com/metroafiliado/aw-agency-group/' },
+  { id: '4', category: 'agency', name: 'F&M Consultores', source_url: 'https://cimcaracas.com/metroafiliado/fm-consultores-c-a/' },
+];
+test('reviewed merges: a duplicate key folds into the kept agency (2026-12-01 review)', () => {
+  const { agencies } = groupAgencies(REVIEW_ROWS, { merges: { 'h:vip360inmobiliaria.inmo.co': 'h:vip360inmobiliaria.com' } });
+  const vip = agencies.find((a) => a.key === 'h:vip360inmobiliaria.com');
+  assert.equal(vip.leads, 2);
+  assert.ok(vip.emails.includes('ana@x.com'));
+  assert.equal(agencies.some((a) => a.key === 'h:vip360inmobiliaria.inmo.co'), false);
+});
+test("a chamber's member directory is not an agency website: its members stay separate agencies", () => {
+  const { agencies } = groupAgencies(REVIEW_ROWS);
+  assert.equal(agencies.some((a) => a.key === 'h:cimcaracas.com'), false);
+  assert.equal(agencies.filter((a) => /AW AGENCY|F&M/.test(a.name)).length, 2);
+});

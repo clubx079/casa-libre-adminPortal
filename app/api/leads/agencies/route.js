@@ -7,8 +7,11 @@ import { getSession } from '@/lib/auth';
 import { dbFor } from '@/lib/db';
 import { activeCountry } from '@/lib/adminCountry';
 import { groupAgencies, matchCasaLibre } from '@/lib/agencySites';
-// Website check results (local site checker, Nov 25) — bundled into the build.
+// Website check results — bundled into the build: by website host, and by "key:<country>:<agency key>" for
+// agencies without their own site (network office pages). Nov 25 site checker + Dec 1 agency re-check.
 import SITE_CHECKS from '@/data/agencySiteChecks.json';
+// The same agency under two keys, merged after a person's review (2026-12-01), per country.
+import MERGES from '@/data/agencyMerges.json';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -35,7 +38,7 @@ export async function GET() {
   } catch (e) {
     return NextResponse.json({ agencies: [], pending: true, detail: String(e.message || e), country });
   }
-  const { agencies, independent } = groupAgencies(rows);
+  const { agencies, independent } = groupAgencies(rows, { merges: MERGES[country] || {} });
   const [users, listings, checks] = await Promise.all([
     selectAll(select, 'users', 'select=phone,email&order=id.asc').catch(() => []),
     selectAll(select, 'properties', 'select=contact_phone&origin=eq.user&status=eq.published&contact_phone=not.is.null&order=id.asc').catch(() => []),
@@ -43,7 +46,7 @@ export async function GET() {
   ]);
   matchCasaLibre(agencies, { users, listings });
   for (const a of agencies) {
-    const c = a.host ? checks[a.host] : null;
+    const c = (a.host && checks[a.host]) || checks[`key:${country}:${a.key}`] || null;
     a.site = c ? { checkedAt: c.checkedAt, ok: !!c.ok, listings: c.listings ?? null, page: c.page || null, status: c.status || 0 } : null;
   }
   return NextResponse.json({ agencies, independent, leads: rows.length, country, checkedSites: Object.keys(checks).length });

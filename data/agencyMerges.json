@@ -1,0 +1,19 @@
+{
+  "_about": "The same agency under two keys (its Wasi site and its own site, or an agent's personal site), merged after the 2026-12-01 review. fromKey -> toKey, per country. Used by lib/agencySites.js groupAgencies (Leads -> Agencies).",
+  "py": {},
+  "bo": {
+    "h:medioq.com": "h:bolivia.kw.com",
+    "h:wevlink.com": "h:bolivia.kw.com",
+    "h:agenteinmobiliario.com.bo": "n:remax fortaleza",
+    "h:c-mediterraneo.com": "h:medesa-inmobiliaria.com"
+  },
+  "uy": {},
+  "ve": {
+    "h:vip360inmobiliaria.inmo.co": "h:vip360inmobiliaria.com",
+    "h:asein.inmo.co": "h:asein.com.ve",
+    "h:caproincorealty.inmo.co": "h:caproinco.com"
+  },
+  "sv": {
+    "h:leadingre.com": "h:porta-realestate.com"
+  }
+}

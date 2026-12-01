@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildFactSheet, listingState, situationOf, draftMissing } from '../lib/aiFacts.js';
+import { buildFactSheet, listingState, situationOf, draftMissing, monthStartIso, freeLeftThisMonth } from '../lib/aiFacts.js';
 
 const now = new Date('2026-10-30T12:00:00Z');
 const base = { cc: 'bo', countryName: 'Bolivia', site: 'https://casa-libre.com.bo', now };
@@ -56,5 +56,26 @@ describe('AI fact sheet · activity (the salesperson\'s numbers)', () => {
     const f = buildFactSheet({ cc: 'py', countryName: 'Paraguay', site: 'https://casa-libre.com.py' });
     expect(f.site_activity).toBe(null);
     expect(f.area_demand).toEqual([]);
+  });
+});
+
+describe('held listing + free listings left this month (Daniel, 2026-12-01)', () => {
+  const paid = { enabled: true, freePerMonth: 2, price: 'US$5.80', days: 60 };
+  const held = { id: 'p1', status: 'payment_pending', created_at: '2026-11-14T23:23:00Z', property_type: 'terreno', neighborhood: 'Potrero kue', raw_data: { paid_listing: { state: 'pending' } } };
+  it('month start is local midnight (Asunción = UTC-3)', () => {
+    expect(monthStartIso('py', new Date('2026-12-01T12:00:00Z'))).toBe('2026-12-01T03:00:00.000Z');
+  });
+  it('a November-held listing does not use a December free one; ledger rows do', () => {
+    const ms = '2026-12-01T03:00:00.000Z';
+    expect(freeLeftThisMonth({ paid, listings: [held], ledgerThisMonth: 0, monthStart: ms })).toBe(2);
+    expect(freeLeftThisMonth({ paid, listings: [held], ledgerThisMonth: 2, monthStart: ms })).toBe(0);
+    expect(freeLeftThisMonth({ paid: { enabled: false }, listings: [], monthStart: ms })).toBe(null);
+  });
+  it('state + situation point to "Publicar gratis" when a free one is left, payment otherwise', () => {
+    expect(listingState(held, new Date(), 2)).toMatch(/Publicar gratis/);
+    expect(listingState(held, new Date(), 0)).toMatch(/waiting for payment/);
+    expect(situationOf({ user: { id: 'u' }, listings: [held], freeLeft: 1 })).toMatch(/Publicar gratis/);
+    const sheet = buildFactSheet({ cc: 'py', countryName: 'Paraguay', site: 'https://casa-libre.com.py', user: { id: 'u' }, listings: [held], paid, freeLeft: 2 });
+    expect(sheet.paid_listings.free_listings_left_this_month).toBe(2);
   });
 });

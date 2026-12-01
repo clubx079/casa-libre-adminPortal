@@ -35,7 +35,7 @@ export async function PATCH(req) {
   const id = String(b.id || '').trim();
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) return NextResponse.json({ error: 'id' }, { status: 400 });
   try {
-    const map = await saveFeedbackStatus(dbFor(activeCountry()), id, { resolved: b.resolved === true, note: b.note }, session.name || session.email || null);
+    const map = await saveFeedbackStatus(dbFor(activeCountry()), id, { resolved: b.resolved === true, note: b.note }, null);   // who resolved it is not kept or shown
     return NextResponse.json({ ok: true, status: map.get(id) || null });
   } catch (e) {
     return NextResponse.json({ error: String(e?.message || e) }, { status: 500 });

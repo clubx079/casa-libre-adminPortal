@@ -59,7 +59,6 @@ function StatusCell({ row, onSaved }) {
           {busy ? 'Saving…' : 'Save note'}
         </button>
       ) : null}
-      {st?.by || st?.at ? <p className="text-[10.5px]" style={{ color: T.textMuted }}>{resolved ? 'Resolved' : 'Updated'}{st?.by ? ` by ${st.by}` : ''}{st?.at ? ` · ${fmtDate(st.at)}` : ''}</p> : null}
       {err ? <p className="text-[10.5px]" style={{ color: '#A1392B' }}>{err}</p> : null}
     </div>
   );

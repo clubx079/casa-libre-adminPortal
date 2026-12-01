@@ -35,7 +35,10 @@ async function handle(req) {
   const q = only
     ? `key=eq.${encodeURIComponent(only)}`
     : `cron_enabled=eq.true&is_active=eq.true`;
-  const sources = await select('scrape_sources', `select=key&${q}`);
+  // config.cron_paused = registered and runnable by hand, but not in the scheduled cron
+  // (new scrapers start like this). cron_enabled stays the kill switch (lib/costBreaker.js).
+  const sources = (await select('scrape_sources', `select=key,config&${q}`))
+    .filter((s) => only || !(s.config && s.config.cron_paused));
 
   const runAll = async () => {
     const results = [];

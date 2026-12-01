@@ -54,7 +54,10 @@ export default function ScrapeBoard({ sources, lang }) {
               {s.last_run_at
                 ? `${t('card.lastRun')}: ${new Date(s.last_run_at).toLocaleDateString(locale(lang))}`
                 : t('card.neverRun')}
-              {s.cron_enabled ? ' · cron ON' : ''}
+              {s.config?.cron_paused ? ' · not in cron' : s.cron_enabled ? ' · cron ON' : ''}
+              {!s.cron_enabled && s.config?.cost_guard?.stopped_at
+                ? <span className="block mt-0.5 font-semibold" style={{ color: '#B23A3A' }} title={s.config.cost_guard.reason || ''}>Stopped by the cost limit · {new Date(s.config.cost_guard.stopped_at).toLocaleDateString(locale(lang))}</span>
+                : null}
             </span>
             <span className="text-xs font-semibold" style={{ color: T.textPrimary }}>
               {t('card.open')} →

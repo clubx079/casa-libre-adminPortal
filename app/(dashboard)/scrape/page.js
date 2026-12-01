@@ -21,7 +21,7 @@ export default async function ScrapePage() {
   try {
     sources = await select(
       'scrape_sources',
-      'select=key,name,description,logo_url,base_url,is_active,filter_schema,default_filters,cron_enabled,cron_schedule,cron_timezone,last_run_at,last_run_status&order=name.asc'
+      'select=key,name,description,logo_url,base_url,is_active,filter_schema,default_filters,cron_enabled,cron_schedule,cron_timezone,last_run_at,last_run_status,config&order=name.asc'
     );
   } catch (e) {
     error = e.message;

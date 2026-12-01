@@ -38,3 +38,12 @@ test('no pin on the page → no pin (never a 0,0 point)', () => {
   const d = parseWasiDetail('<div class="blq_precio"><p class="pr1">US$1</p></div> {"latitude":"0","longitude":"0"}', { phone_prefix: '58' });
   assert.equal(d.latitude, null);
 });
+
+test('the same Wasi property on two offices\' sites carries one "same listing" key', async () => {
+  const { default: wasi } = await import('../lib/adapters/wasi.js');
+  const it = { id: '10620815', slug: 'oficina-venta-san-bernardino-caracas', price: null, images: [] };
+  const a = wasi.mapListing(it, { source: { id: 'a', key: 'remax_altitud_ve' }, config: { base_url: 'https://remaxaltitud.inmo.co' } });
+  const b = wasi.mapListing(it, { source: { id: 'b', key: 'remax_atlas_ve' }, config: { base_url: 'https://remax-atlas.com' } });
+  assert.equal(a.row.raw_data.same_as, 'wasi:10620815');
+  assert.equal(a.row.raw_data.same_as, b.row.raw_data.same_as);
+});

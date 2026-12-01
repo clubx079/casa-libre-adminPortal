@@ -32,7 +32,7 @@ vi.mock('../lib/adapters/habitamia', () => ({
 }));
 
 import { runJob, runScrape } from '../lib/scrape';
-import { isDuplicate, dedupeKey, normalizeZone } from '../lib/ingest';
+import { isDuplicate, isSameListing, dedupeKey, normalizeZone } from '../lib/ingest';
 
 const SRC = 'src-habitamia';
 
@@ -236,4 +236,11 @@ describe('a listing with no photo is not published (PUBLISH_WITHOUT_PHOTOS=0)', 
     expect(tables.properties.find((x) => x.id === 'prop-with-photo').admin_status).toBe('active');
     expect(tables.ingest_quarantine).toEqual([]);
   });
+});
+
+it('isSameListing: the same listing already live from ANOTHER source is the original; our own row is not', async () => {
+  const db = { select: async () => [{ id: 'p1', source_id: 'srcA' }] };
+  expect(await isSameListing('wasi:1', db, { sourceId: 'srcB' })).toBe('p1');
+  expect(await isSameListing('wasi:1', db, { sourceId: 'srcA' })).toBe(null);
+  expect(await isSameListing(null, db, {})).toBe(null);
 });

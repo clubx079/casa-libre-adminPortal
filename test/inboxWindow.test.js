@@ -103,9 +103,23 @@ describe('rule 2 — the window-closing follow-up', () => {
     const m = [out('camp', 21.2, '', { template: { name: 'cl_agentes_mascota' } }), inn('r1', 21.1, 'Gracias por comunicarte con X Inmobiliaria, en breve te responderemos')];
     expect(decideFollowUp({ conv: c, messages: m, kinds: kinds({ r1: 'auto' }), now }).reason).toBe('robot_only');
   });
-  it('only button taps (the website answered) / only off-topic → nothing', () => {
-    expect(decideFollowUp({ conv: c, messages: [inn('b1', 21, 'SÍ', { type: 'button' })], kinds: kinds({ b1: 'button' }), now }).reason).toBe('website_answered');
+  it('only button taps that the website answered / only off-topic → nothing', () => {
+    const answered = [inn('b1', 21, 'SÍ', { type: 'button' }), out('w1', 20.99, 'Bienvenido. Publicá acá: https://casa-libre.com.py/r/si-ag?r=x')];
+    expect(decideFollowUp({ conv: c, messages: answered, kinds: kinds({ b1: 'button' }), now }).reason).toBe('website_answered');
     expect(decideFollowUp({ conv: c, messages: [inn('o1', 21, '¿por qué un número de EEUU?')], kinds: kinds({ o1: 'offtopic' }), now }).reason).toBe('offtopic');
+  });
+  it('a SÍ tap the website did NOT answer → the follow-up goes (Matías Miranda, Nov 25: tapped SÍ, heard nothing)', () => {
+    const m = [out('camp', 360, '', { template: { name: 'cl_agentes_estadisticas' } }), inn('b1', 21, 'SÍ', { type: 'button' })];
+    expect(decideFollowUp({ conv: c, messages: m, kinds: kinds({ b1: 'button' }), now })).toMatchObject({ ok: true, key: windowKey(c.phone, 'b1') });
+    // the sales reply rule does not treat an unanswered tap as "website answered" either
+    const m2 = [...m, inn('t1', 0.5, 'gracias')];
+    expect(decideSale({ kind: 'ack', conv: conv(), messages: m2, kinds: kinds({ b1: 'button', t1: 'ack' }), now }).ok).toBe(true);
+  });
+  it('"no me escribió" (past tense: "he didn\'t write to me") is not a stop request (Canell, blocked for good since Nov 12)', () => {
+    for (const t of ['Pero no me escribio', 'Pero no me escribió', 'todavía no me contactaron', 'no me mandó nada', 'no me enviaron el link']) expect(asksToStop(t), t).toBe(false);
+    for (const t of ['no me escriban más', 'no me escribas', 'no me manden mensajes', 'no me contacten']) expect(asksToStop(t), t).toBe(true);
+    const m = [inn('old', 400, 'Pero no me escribió'), ...thread];
+    expect(decideFollowUp({ conv: c, messages: m, kinds: k, now }).ok).toBe(true);
   });
   it('BAJA / DNC / team handling → nothing', () => {
     expect(decideFollowUp({ conv: c, messages: [...thread, inn('s', 21.05, 'BAJA')], kinds: k, now }).ok).toBe(false);

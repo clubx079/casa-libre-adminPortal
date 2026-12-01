@@ -97,9 +97,23 @@ describe('rule 2 — the window-closing follow-up', () => {
     expect(decideFollowUp({ conv: c, messages: [inn('t1', 23.9, 'gracias')], kinds: k, now }).reason).toBe('too_late');
     expect(decideFollowUp({ conv: c, messages: [inn('t1', 30, 'gracias')], kinds: k, now }).reason).toBe('window_closed');
   });
-  it('a window opened only by a robot (agency auto-greeting) → nothing', () => {
+  it('a window opened only by a robot (agency auto-greeting to our campaign) → the ONE follow-up goes', () => {
     const m = [out('camp', 21.2, '', { template: { name: 'cl_agentes_mascota' } }), inn('r1', 21.1, 'Gracias por comunicarte con X Inmobiliaria, en breve te responderemos')];
-    expect(decideFollowUp({ conv: c, messages: m, kinds: kinds({ r1: 'auto' }), now }).reason).toBe('robot_only');
+    expect(decideFollowUp({ conv: c, messages: m, kinds: kinds({ r1: 'auto' }), aiIds: new Set(), now })).toMatchObject({ ok: true, key: windowKey(c.phone, 'r1') });
+  });
+  it('no bot-to-bot loop: their robot answering OUR follow-up gets nothing', () => {
+    // day 1: campaign → auto-greeting → our follow-up (assistant message f1)
+    // day 2: their robot auto-greets our follow-up → a new robot-only window → we stay silent
+    const m = [
+      out('camp', 70, '', { template: { name: 'cl_agentes_mascota' } }), inn('r1', 69, 'Gracias por comunicarte con X Inmobiliaria'),
+      out('f1', 47, 'Publicá gratis tus propiedades en Casa-Libre…'), inn('r2', 21.1, 'Gracias por comunicarte con X Inmobiliaria'),
+    ];
+    expect(decideFollowUp({ conv: c, messages: m, kinds: kinds({ r1: 'auto', r2: 'auto' }), aiIds: new Set(['f1']), now }).reason).toBe('robot_after_ai');
+    // without the assistant ids, any typed message from us before the robot counts the same
+    expect(decideFollowUp({ conv: c, messages: m, kinds: kinds({ r1: 'auto', r2: 'auto' }), now }).reason).toBe('robot_after_ai');
+    // a REAL person writing after their robot still gets the follow-up as usual
+    const m2 = [...m, inn('p1', 21, '¿Cómo publico?')];
+    expect(decideFollowUp({ conv: c, messages: m2, kinds: kinds({ r1: 'auto', r2: 'auto', p1: 'question' }), aiIds: new Set(['f1']), now }).ok).toBe(true);
   });
   it('only button taps that the website answered / only off-topic → nothing', () => {
     const answered = [inn('b1', 21, 'SÍ', { type: 'button' }), out('w1', 20.99, 'Bienvenido. Publicá acá: https://casa-libre.com.py/r/si-ag?r=x')];

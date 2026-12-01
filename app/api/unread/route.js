@@ -1,4 +1,4 @@
-// GET  /api/unread → { reports, feedbacks, inbox, alerts }: rows the SIGNED-IN admin hasn't seen yet in
+// GET  /api/unread → { reports, feedbacks, inbox, alerts, email, developers }: rows the SIGNED-IN admin hasn't seen yet in
 //                    the active country (sidebar badges). Each team member has their own.
 //                    inbox = WhatsApp conversations with unread messages (Relay, the real
 //                    number) — shared by the team like WhatsApp itself: opening the chat reads it.
@@ -17,6 +17,7 @@ import { withPending } from '@/lib/inboxPending';
 import { openAlertCount } from '@/lib/alertsData';
 import { readForwarding } from '@/lib/emailForwarding';
 import { badgeCount } from '@/lib/emailStore';
+import { pendingCount as devpackPending } from '@/lib/devpackData';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -43,10 +44,12 @@ export async function GET() {
   // open Alerts (lib/alertsData.js, cached 15 s; inboxMode()) — 0 when Relay / the DB can't be read
   const alerts = openAlertCount(activeCountry());
   const email = emailUnread();
+  // Developer packages waiting for the team's review (0 before migration 028)
+  const developers = devpackPending(activeCountry()).catch(() => 0);
   try {
-    return NextResponse.json({ ...(await unreadCounts(dbFor(activeCountry()), key)), inbox: await inbox, alerts: await alerts, email: await email });
+    return NextResponse.json({ ...(await unreadCounts(dbFor(activeCountry()), key)), inbox: await inbox, alerts: await alerts, email: await email, developers: await developers });
   } catch (e) {
-    if (isMissingTable(e)) return NextResponse.json({ reports: 0, feedbacks: 0, inbox: await inbox, alerts: await alerts, email: await email, pending: true });
+    if (isMissingTable(e)) return NextResponse.json({ reports: 0, feedbacks: 0, inbox: await inbox, alerts: await alerts, email: await email, developers: await developers, pending: true });
     return NextResponse.json({ error: String(e?.message || e).slice(0, 200) }, { status: 500 });
   }
 }

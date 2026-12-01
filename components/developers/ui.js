@@ -4,11 +4,75 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { T, CARD, Banner } from '@/components/automations/ui';
-import { SAMPLE_NOTE, COUNTRY_NAMES } from '@/lib/devPackagesMock';
+import { T, CARD, Banner, Pill } from '@/components/automations/ui';
+import { COUNTRY_NAMES } from '@/lib/devpackAdmin';
 
-export function SampleNote() {
-  return <Banner tone="warning">{SAMPLE_NOTE}</Banner>;
+// GET a /api/developers* URL → { data, error, loading, reload }. data.pending = migration 028 missing.
+export function useDevData(url) {
+  const [state, setState] = useState({ data: null, error: null, loading: true });
+  const load = useCallback(async () => {
+    setState((s) => ({ ...s, loading: true }));
+    try {
+      const r = await fetch(url, { cache: 'no-store' });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+      setState({ data: j, error: null, loading: false });
+    } catch (e) {
+      setState({ data: null, error: String(e.message || e), loading: false });
+    }
+  }, [url]);
+  useEffect(() => { load(); }, [load]);
+  return { ...state, reload: load };
+}
+
+// POST / PUT / PATCH JSON → the parsed answer; throws Error(code) (with .data) on an HTTP error.
+export async function devCall(url, method, body) {
+  const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    const e = new Error(j.error || `HTTP ${r.status}`);
+    e.data = j;
+    throw e;
+  }
+  return j;
+}
+
+export function PendingSetup({ country }) {
+  return (
+    <Banner tone="warning">
+      <b>Developer packages are not set up in {COUNTRY_NAMES[country] || 'this country'} yet.</b> Apply{' '}
+      <span className="font-mono">migrations/028_developer_packages.sql</span> (buyer portal repo) to this country&apos;s database, then reload.
+    </Banner>
+  );
+}
+
+// What happened after a decision / payment: email, WhatsApp, units, website refresh.
+const RESULT_TONE = { sent: 'success', ok: 'success', failed: 'danger', template_missing: 'warning', no_number: 'warning', no_email: 'warning', not_applicable: 'neutral' };
+export function ResultPanel({ result, onClose }) {
+  if (!result) return null;
+  const rows = [];
+  const em = result.email;
+  if (em) rows.push(['Email', em.status, em.status === 'sent' ? `to ${em.to}${em.redirected ? ` (test redirect — meant for ${em.intendedFor})` : ''}` : em.error || '']);
+  const wa = result.whatsapp;
+  if (wa) rows.push(['WhatsApp', wa.status, [wa.template, wa.mode ? `${wa.mode} mode` : null, wa.redirected ? 'sent to the test number' : null, wa.error].filter(Boolean).join(' · ')]);
+  if (result.units) rows.push(result.units.error ? ['Units', 'failed', result.units.error] : ['Units', 'ok', `${result.units.active || 0} set active · ${result.units.inactive || 0} set inactive (sold units untouched)`]);
+  const rv = result.revalidate;
+  if (rv) rows.push(['Website refresh', rv.ok ? 'ok' : 'failed', rv.ok ? rv.url : `${rv.error || ''} — ${rv.url || ''}`]);
+  return (
+    <div className="rounded-[14px] p-4 space-y-2" style={{ ...CARD, background: T.bgSurface }} role="status">
+      <div className="flex items-center justify-between gap-2">
+        <div className="text-[13.5px] font-bold" style={{ color: T.textPrimary }}>{result.title}</div>
+        <button type="button" onClick={onClose} aria-label="Close" className="w-7 h-7 rounded-full hover:bg-ink/5 text-[16px]" style={{ color: T.textSecondary }}>×</button>
+      </div>
+      {rows.map(([k, status, detail]) => (
+        <div key={k} className="flex flex-wrap items-center gap-2 text-[12.5px]">
+          <span className="w-[120px] shrink-0" style={{ color: T.textMuted }}>{k}</span>
+          <Pill tone={RESULT_TONE[status] || 'neutral'}>{String(status).replace(/_/g, ' ')}</Pill>
+          <span className="min-w-0 break-all" style={{ color: T.textBody }}>{detail}</span>
+        </div>
+      ))}
+    </div>
+  );
 }
 
 // Links between the three Developer pages.

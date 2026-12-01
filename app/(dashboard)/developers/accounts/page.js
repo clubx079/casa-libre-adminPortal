@@ -1,228 +1,235 @@
 'use client';
-// Developer packages → Developer accounts. Every developer with their plan, subscription, money and
-// projects; click a row for the full account. Phase 1 UI preview: sample data from
-// lib/devPackagesMock.js, every button only changes this page's state.
+// Developer packages → Developer accounts (active country). Every developer with their plan,
+// subscription, projects, WhatsApp enquiries and invoices; click a row for the full account.
+// Bank transfers: create the invoice (amount from the subscription's quote), mark it paid (period +
+// activation), or void it. Also: the sponsored zone, suspend / reactivate.
 import { useMemo, useState } from 'react';
 import { Search, Building2 } from 'lucide-react';
-import { T, CARD, PageHeader, Pill, fmtDate, inputCls, btnPrimary, btnSecondary } from '@/components/automations/ui';
+import { T, CARD, PageHeader, Pill, fmtDate, inputCls, btnPrimary, btnSecondary, Banner } from '@/components/automations/ui';
 import { useDialog } from '@/components/Dialog';
+import { COUNTRY_NAMES, DEV_STATUS, PROJECT_STATUS, SUB_STATUS, INVOICE_STATUS, STAGE_LABEL, fmtUsd } from '@/lib/devpackAdmin';
 import {
-  DEVELOPERS, PROJECTS, COUNTRY_CODES, COUNTRY_NAMES, DEV_STATUS, PROJECT_STATUS, SUB_STATUS, STAGE_LABEL,
-  planByCode, fmtUsd,
-} from '@/lib/devPackagesMock';
-import { SampleNote, DevNav, CountryTag, useToast, Toast, Drawer, TableBox, Field, InfoList, Section, Stat } from '@/components/developers/ui';
+  DevNav, CountryTag, useToast, Toast, Drawer, TableBox, Field, InfoList, Section, Stat, useDevData, devCall, PendingSetup, ResultPanel,
+} from '@/components/developers/ui';
 
-const PAY_TONE = { Paid: 'success', 'Invoice sent': 'info', Overdue: 'warning', Failed: 'danger', 'Free month': 'neutral' };
-const addDays = (iso, n) => { const d = new Date(`${iso}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
-const addMonths = (iso, n) => { const d = new Date(`${iso}T12:00:00Z`); d.setUTCMonth(d.getUTCMonth() + n); return d.toISOString().slice(0, 10); };
-const TODAY = new Date().toISOString().slice(0, 10);
+const StatusPill = ({ map, s }) => { const [tone, label] = map[s] || ['neutral', s || '—']; return <Pill tone={tone}>{label}</Pill>; };
+const NEXT_INVOICE_ERR = {
+  no_subscription: 'No subscription yet — the developer picks a plan on the website first.',
+  subscription_closed: 'The subscription is canceled.',
+  open_invoice_exists: 'There is already an open invoice — mark it paid or void it first.',
+  no_quote: 'The subscription has no price quote.',
+};
 
 export default function DeveloperAccountsPage() {
-  const [devs, setDevs] = useState(DEVELOPERS);
-  const [country, setCountry] = useState('all');
+  const { data, error, loading, reload } = useDevData('/api/developers?view=accounts');
   const [q, setQ] = useState('');
   const [openId, setOpenId] = useState(null);
-  const [invoice, setInvoice] = useState(null);   // { months, amount, due } form for the open account
+  const [invoiceNote, setInvoiceNote] = useState(null);   // string while the invoice form is open
+  const [zone, setZone] = useState(null);                 // { zone, zoneCity } while editing
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState(null);
   const [toast, show] = useToast();
   const { dialog, prompt, confirm } = useDialog();
 
-  const projectsOf = (id) => PROJECTS.filter((p) => p.developerId === id);
+  const country = data?.country;
+  const devs = useMemo(() => data?.developers || [], [data]);
   const needle = q.trim().toLowerCase();
-  const rows = useMemo(() => devs.filter((d) => (country === 'all' || d.country === country)
-    && (!needle || [d.brand, d.legalName, d.ownerEmail, d.taxId].join(' ').toLowerCase().includes(needle))), [devs, country, needle]);
+  const rows = devs.filter((d) => !needle || [d.brand, d.legal_name, d.contact_email, d.userEmail, d.tax_id].filter(Boolean).join(' ').toLowerCase().includes(needle));
+  const subs = devs.map((d) => d.subscription).filter(Boolean);
+  const activeSubs = subs.filter((s) => s.status === 'active' || s.status === 'canceling');
+  const pastDue = subs.filter((s) => s.status === 'past_due').length;
+  const enq30 = devs.reduce((s, d) => s + d.enquiries.last30, 0);
+  const openInvoices = devs.flatMap((d) => d.invoices).filter((i) => i.status === 'open');
 
-  const active = devs.filter((d) => d.subscription?.status === 'active');
-  const mrr = devs.reduce((s, d) => s + (d.subscription && d.subscription.status !== 'cancelled' ? d.subscription.mrrUsd : 0), 0);
-  const pastDue = devs.filter((d) => d.subscription?.status === 'past_due').length;
-  const founding = devs.filter((d) => d.founding).length;
-
-  const setDev = (id, fn) => setDevs((list) => list.map((d) => (d.id === id ? fn(d) : d)));
   const dev = openId ? devs.find((d) => d.id === openId) : null;
-  const plan = dev ? planByCode(dev.plan) : null;
+  const sub = dev?.subscription;
+  const plan = sub ? (data?.plans || []).find((p) => p.code === sub.plan_code) : null;
+  const close = () => { setOpenId(null); setInvoiceNote(null); setZone(null); };
 
-  function openInvoice() {
-    const p = planByCode(dev.plan);
-    setInvoice({ months: 1, amount: String(dev.subscription?.mrrUsd || p?.priceUsd || ''), due: addDays(TODAY, 7) });
+  async function run(fn, okText, title) {
+    setBusy(true);
+    try {
+      const r = await fn();
+      if (title) setResult({ ...r, title });
+      show(okText(r));
+      reload();
+      return r;
+    } catch (e) {
+      show(`Could not save: ${e.message}${e.data?.current ? ` (status ${e.data.current})` : ''}`, 'error');
+      reload();
+      return null;
+    } finally { setBusy(false); }
   }
-  function sendInvoice() {
-    const months = Math.max(1, Number(invoice.months) || 1);
-    const amount = Number(invoice.amount);
-    if (!amount || amount <= 0) { show('Enter an amount in US$.', 'error'); return; }
-    const row = {
-      id: `inv_${Date.now().toString().slice(-5)}`, date: TODAY, due: invoice.due,
-      desc: `${plan?.name || 'Plan'} · ${months} ${months === 1 ? 'month' : 'months'} · bank transfer`, amountUsd: amount, method: 'Bank transfer', status: 'Invoice sent',
-    };
-    setDev(dev.id, (d) => ({ ...d, payments: [row, ...d.payments] }));
-    setInvoice(null);
-    show(`Invoice for ${fmtUsd(amount)} sent to ${dev.ownerEmail}.`);
+
+  const createInvoice = () => run(
+    () => devCall('/api/developers/invoices', 'POST', { developerId: dev.id, note: invoiceNote }),
+    (r) => `Invoice ${r.invoice.number} for ${fmtUsd(r.invoice.amount_usd)} created.`,
+    `${dev.brand}: bank invoice created`,
+  ).then((r) => { if (r) setInvoiceNote(null); });
+
+  async function markPaid(inv) {
+    if (!(await confirm({ title: `Mark ${inv.number} as paid?`, message: `${fmtUsd(inv.amount_usd)} received by bank transfer. The subscription becomes active for one more month from ${sub?.current_period_end ? fmtDate(sub.current_period_end) : 'today'}.`, confirmLabel: 'Mark paid' }))) return;
+    run(() => devCall(`/api/developers/invoices/${inv.id}`, 'POST', { action: 'paid' }),
+      (r) => `${inv.number} paid — active until ${fmtDate(r.subscription?.current_period_end)}.`, `${inv.number}: paid`);
   }
-  async function suspend() {
-    const reason = await prompt({ title: `Suspend ${dev.brand}?`, message: 'Their projects are hidden from the site until you reactivate the account.', placeholder: 'Reason', required: true, confirmLabel: 'Suspend', tone: 'danger' });
-    if (reason == null) return;
-    setDev(dev.id, (d) => ({ ...d, status: 'suspended', suspendReason: reason }));
-    show(`${dev.brand} suspended.`);
+  async function voidInv(inv) {
+    if (!(await confirm({ title: `Void ${inv.number}?`, message: 'The invoice is cancelled; you can create a new one.', confirmLabel: 'Void', tone: 'danger' }))) return;
+    run(() => devCall(`/api/developers/invoices/${inv.id}`, 'POST', { action: 'void' }), () => `${inv.number} voided.`);
   }
-  function reactivate() {
-    setDev(dev.id, (d) => ({ ...d, status: 'approved', suspendReason: null }));
-    show(`${dev.brand} reactivated.`);
-  }
-  async function freeMonth() {
-    if (!(await confirm({ title: `Give ${dev.brand} a free month?`, message: 'Their next renewal moves one month later. Preview only — nothing is charged or saved.', confirmLabel: 'Give a free month' }))) return;
-    setDev(dev.id, (d) => ({
-      ...d,
-      subscription: d.subscription ? { ...d.subscription, renewsAt: d.subscription.renewsAt ? addMonths(d.subscription.renewsAt, 1) : null } : d.subscription,
-      payments: [{ id: `free_${Date.now().toString().slice(-5)}`, date: TODAY, desc: 'Free month given by the team', amountUsd: 0, method: '—', status: 'Free month' }, ...d.payments],
-    }));
-    show(`Free month added for ${dev.brand}.`);
+  const saveZone = () => run(
+    () => devCall(`/api/developers/subscriptions/${sub.id}`, 'PATCH', zone),
+    () => 'Sponsored zone saved.', `${dev.brand}: sponsored zone`,
+  ).then((r) => { if (r) setZone(null); });
+
+  async function setStatus(action) {
+    const suspend = action === 'suspend';
+    const note = await prompt({
+      title: `${suspend ? 'Suspend' : 'Reactivate'} ${dev.brand}?`,
+      message: suspend ? 'All their projects and units are hidden from the site until you reactivate the account.' : 'Their approved projects and units go back on the site.',
+      placeholder: 'Note (optional)', confirmLabel: suspend ? 'Suspend' : 'Reactivate', tone: suspend ? 'danger' : undefined, maxLength: 600,
+    });
+    if (note == null) return;
+    run(() => devCall('/api/developers/decision', 'POST', { kind: 'developer', id: dev.id, action, note }),
+      () => `${dev.brand} ${suspend ? 'suspended' : 'reactivated'}.`, `${dev.brand}: ${suspend ? 'suspended' : 'reactivated'}`);
   }
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Developer accounts" sub="Plans, subscriptions, payments and projects of every developer." />
-      <SampleNote />
+      <PageHeader title="Developer accounts" sub={<span className="inline-flex flex-wrap items-center gap-2">Plans, subscriptions, invoices and projects of every developer. {country ? <CountryTag cc={country} /> : null}</span>} />
       <DevNav />
+      {data?.pending ? <PendingSetup country={country} /> : null}
+      {error ? <Banner>Could not load: {error}</Banner> : null}
+      <ResultPanel result={result} onClose={() => setResult(null)} />
 
       <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
-        <Stat label="Active subscriptions" value={active.length} hint={`of ${devs.length} developers`} />
-        <Stat label="MRR" value={fmtUsd(Math.round(mrr * 100) / 100)} hint="active + past due, after discounts" />
-        <Stat label="Past due" value={pastDue} hint="waiting for a payment" />
-        <Stat label="Founding developers" value={founding} hint="FUNDADOR coupon" />
+        <Stat label="Active subscriptions" value={activeSubs.length} hint={`of ${devs.length} developers`} />
+        <Stat label="Past due" value={pastDue} hint="payment failed, 7-day grace" />
+        <Stat label="Open bank invoices" value={openInvoices.length} hint={fmtUsd(openInvoices.reduce((s, i) => s + Number(i.amount_usd || 0), 0))} />
+        <Stat label="WhatsApp enquiries 30 d" value={enq30} hint="taps on project WhatsApp buttons" />
       </div>
 
-      <div className="flex flex-col sm:flex-row gap-2">
-        <label className="flex-1 flex items-center gap-2 px-3 py-2 bg-white rounded-full min-w-0" style={{ border: `1px solid ${T.borderLight}` }}>
-          <Search className="w-4 h-4 shrink-0" style={{ color: T.textMuted }} />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search brand, legal name, email, tax ID…" className="flex-1 min-w-0 bg-transparent outline-none text-[13px]" />
-        </label>
-        <select value={country} onChange={(e) => setCountry(e.target.value)} className="px-3 py-2 rounded-full bg-white text-[13px] outline-none" style={{ border: `1px solid ${T.borderLight}` }} aria-label="Country">
-          <option value="all">All countries</option>
-          {COUNTRY_CODES.map((c) => <option key={c} value={c}>{COUNTRY_NAMES[c]}</option>)}
-        </select>
-      </div>
+      <label className="flex items-center gap-2 px-3 py-2 bg-white rounded-full min-w-0" style={{ border: `1px solid ${T.borderLight}` }}>
+        <Search className="w-4 h-4 shrink-0" style={{ color: T.textMuted }} />
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search brand, legal name, email, tax ID…" className="flex-1 min-w-0 bg-transparent outline-none text-[13px]" />
+      </label>
 
-      <TableBox head={['Developer', 'Country', 'Plan', 'Subscription', 'MRR', 'Projects', 'WhatsApp clicks 30 d', 'Founding', 'Renews']} minWidth={1060}
-        empty={rows.length ? null : 'No developer accounts match.'}>
+      <TableBox head={['Developer', 'Plan', 'Subscription', 'Payment', 'Current period', 'Commitment ends', 'Projects', 'Enquiries 30 d / total', 'Founding']} minWidth={1180}
+        empty={loading && !data ? 'Loading…' : rows.length ? null : 'No developer accounts yet.'}>
         {rows.map((d) => {
-          const p = planByCode(d.plan);
-          const used = projectsOf(d.id).filter((x) => x.approval !== 'rejected' && x.approval !== 'removed').length;
-          const sub = d.subscription;
+          const s = d.subscription;
           return (
             <tr key={d.id} onClick={() => setOpenId(d.id)} className="border-b cursor-pointer hover:bg-[#FAF7F1]" style={{ borderColor: T.borderLight }}>
               <td className="px-4 py-3 max-w-[230px]">
                 <span className="block text-[13px] font-semibold truncate" style={{ color: T.textPrimary }}>{d.brand}</span>
-                <span className="block text-[11.5px] truncate" style={{ color: T.textMuted }}>{d.status === 'approved' ? d.legalName : DEV_STATUS[d.status][1]}</span>
+                <span className="block mt-0.5"><StatusPill map={DEV_STATUS} s={d.status} /></span>
               </td>
-              <td className="px-4 py-3"><CountryTag cc={d.country} /></td>
-              <td className="px-4 py-3 text-[12.5px]" style={{ color: T.textBody }}>{p?.name}</td>
-              <td className="px-4 py-3">{sub ? <Pill tone={SUB_STATUS[sub.status][0]}>{SUB_STATUS[sub.status][1]}</Pill> : <span className="text-[12px]" style={{ color: T.textMuted }}>Not started</span>}</td>
-              <td className="px-4 py-3 text-[12.5px] tabular-nums whitespace-nowrap" style={{ color: T.textPrimary }}>{sub ? fmtUsd(sub.mrrUsd) : '—'}</td>
-              <td className="px-4 py-3 text-[12.5px] tabular-nums" style={{ color: used > (p?.maxProjects || 0) ? T.danger : T.textBody }}>{used} / {p?.maxProjects}</td>
-              <td className="px-4 py-3 text-[12.5px] tabular-nums" style={{ color: T.textBody }}>{d.clicks30d}</td>
+              <td className="px-4 py-3 text-[12.5px]" style={{ color: T.textBody }}>{s ? `${s.planName}${s.term_months > 1 ? ` · ${s.term_months} mo` : ''}` : '—'}{s?.coupon_code ? <span className="block text-[11px] font-mono" style={{ color: T.textMuted }}>{s.coupon_code}</span> : null}</td>
+              <td className="px-4 py-3">{s ? <StatusPill map={SUB_STATUS} s={s.status} /> : <span className="text-[12px]" style={{ color: T.textMuted }}>No plan</span>}</td>
+              <td className="px-4 py-3 text-[12.5px]" style={{ color: T.textBody }}>{s ? (s.payment_method === 'bank' ? 'Bank transfer' : 'Card') : '—'}</td>
+              <td className="px-4 py-3 text-[12px] whitespace-nowrap" style={{ color: T.textBody }}>{s?.current_period_start ? `${fmtDate(s.current_period_start)} → ${fmtDate(s.current_period_end)}` : '—'}</td>
+              <td className="px-4 py-3 text-[12.5px] whitespace-nowrap" style={{ color: T.textBody }}>{fmtDate(s?.commitment_end)}</td>
+              <td className="px-4 py-3 text-[12.5px] tabular-nums" style={{ color: T.textBody }}>{d.projects.length}<span className="block text-[11px]" style={{ color: T.textMuted }}>{d.projects.filter((p) => p.status === 'approved').length} live</span></td>
+              <td className="px-4 py-3 text-[12.5px] tabular-nums" style={{ color: T.textBody }}>{d.enquiries.last30} / {d.enquiries.total}</td>
               <td className="px-4 py-3">{d.founding ? <Pill tone="ink">Founding</Pill> : <span style={{ color: T.textMuted }}>—</span>}</td>
-              <td className="px-4 py-3 text-[12.5px] whitespace-nowrap" style={{ color: T.textBody }}>{sub?.renewsAt ? fmtDate(sub.renewsAt) : '—'}</td>
             </tr>
           );
         })}
       </TableBox>
 
-      {/* account detail */}
-      <Drawer open={!!dev} onClose={() => { setOpenId(null); setInvoice(null); }} width={720} title={dev?.brand}
-        sub={dev ? <span className="inline-flex flex-wrap items-center gap-2">{dev.legalName} · {COUNTRY_NAMES[dev.country]} <Pill tone={DEV_STATUS[dev.status][0]}>{DEV_STATUS[dev.status][1]}</Pill>{dev.founding ? <Pill tone="ink">Founding developer</Pill> : null}</span> : null}
+      <Drawer open={!!dev} onClose={close} width={760} title={dev?.brand}
+        sub={dev ? <span className="inline-flex flex-wrap items-center gap-2">{dev.legal_name || '—'} · {COUNTRY_NAMES[country] || country} <StatusPill map={DEV_STATUS} s={dev.status} />{dev.founding ? <Pill tone="ink">Founding developer{dev.founding_until ? ` until ${fmtDate(dev.founding_until)}` : ''}</Pill> : null}</span> : null}
         footer={dev ? (
           <>
-            <button type="button" className={btnSecondary} style={{ borderColor: T.borderLight }} onClick={freeMonth} disabled={!dev.subscription}>Give a free month</button>
             {dev.status === 'suspended'
-              ? <button type="button" className={btnSecondary} style={{ borderColor: T.borderLight, color: T.success }} onClick={reactivate}>Reactivate</button>
-              : <button type="button" className={btnSecondary} style={{ borderColor: T.borderLight, color: T.danger }} onClick={suspend} disabled={dev.status !== 'approved'}>Suspend</button>}
-            <button type="button" className={btnPrimary} onClick={openInvoice} disabled={!!invoice}>Issue bank-transfer invoice</button>
+              ? <button type="button" className={btnSecondary} style={{ borderColor: T.borderLight, color: T.success }} onClick={() => setStatus('unsuspend')} disabled={busy}>Reactivate</button>
+              : <button type="button" className={btnSecondary} style={{ borderColor: T.borderLight, color: T.danger }} onClick={() => setStatus('suspend')} disabled={busy || dev.status === 'rejected'}>Suspend</button>}
+            <button type="button" className={btnPrimary} onClick={() => setInvoiceNote('')} disabled={busy || invoiceNote != null || !dev.nextInvoice?.amount || sub?.payment_method !== 'bank'}
+              title={sub?.payment_method !== 'bank' ? 'Only for bank-transfer subscriptions' : NEXT_INVOICE_ERR[dev.nextInvoice?.error] || ''}>Create bank invoice</button>
           </>
         ) : null}>
         {dev ? (
           <>
-            {dev.status === 'suspended' && dev.suspendReason ? <div className="text-[12.5px] px-3 py-2 rounded-[10px]" style={{ background: T.dangerSurface, color: T.danger }}>Suspended: {dev.suspendReason}</div> : null}
+            {dev.review_note && dev.status !== 'approved' ? <div className="text-[12.5px] px-3 py-2 rounded-[10px]" style={{ background: T.dangerSurface, color: T.danger }}>Team note: {dev.review_note}</div> : null}
 
-            {invoice ? (
+            {invoiceNote != null ? (
               <div className="p-4 rounded-[12px] space-y-3" style={{ ...CARD, background: T.bgSurface }}>
                 <div className="text-[14px] font-bold" style={{ color: T.textPrimary }}>Bank-transfer invoice</div>
-                <div className="grid gap-3 grid-cols-1 sm:grid-cols-3">
-                  <Field label="Months"><input type="number" min="1" max="12" className={inputCls} value={invoice.months} onChange={(e) => setInvoice({ ...invoice, months: e.target.value })} /></Field>
-                  <Field label="Amount (US$)"><input type="number" min="0" step="0.01" className={inputCls} value={invoice.amount} onChange={(e) => setInvoice({ ...invoice, amount: e.target.value })} /></Field>
-                  <Field label="Due date"><input type="date" className={inputCls} value={invoice.due} onChange={(e) => setInvoice({ ...invoice, due: e.target.value })} /></Field>
-                </div>
+                <InfoList rows={[
+                  ['Amount', `${fmtUsd(dev.nextInvoice.amount)} (month ${dev.nextInvoice.month} of the plan, from its price quote)`],
+                  ['Due', 'in 7 days'], ['Sent to', dev.contact_email || dev.userEmail || '—'],
+                ]} />
+                <Field label="Note (optional)" help="Shown on the invoice email."><textarea className={inputCls} rows={2} value={invoiceNote} onChange={(e) => setInvoiceNote(e.target.value)} maxLength={1000} /></Field>
                 <div className="flex flex-wrap justify-end gap-2">
-                  <button type="button" className={btnSecondary} style={{ borderColor: T.borderLight }} onClick={() => setInvoice(null)}>Cancel</button>
-                  <button type="button" className={btnPrimary} onClick={sendInvoice}>Send invoice</button>
+                  <button type="button" className={btnSecondary} style={{ borderColor: T.borderLight }} onClick={() => setInvoiceNote(null)}>Cancel</button>
+                  <button type="button" className={btnPrimary} onClick={createInvoice} disabled={busy}>{busy ? 'Creating…' : 'Create and email invoice'}</button>
                 </div>
               </div>
             ) : null}
 
             <div className="flex items-center gap-4">
-              <div className="w-14 h-14 rounded-[12px] flex items-center justify-center shrink-0" style={{ background: T.bgSurface, border: `1px dashed ${T.borderLight}` }} title="Logo (placeholder)">
-                <Building2 className="w-6 h-6" style={{ color: T.textMuted }} />
+              <div className="w-14 h-14 rounded-[12px] flex items-center justify-center shrink-0 overflow-hidden" style={{ background: T.bgSurface, border: `1px dashed ${T.borderLight}` }} title="Logo">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                {dev.logo_url ? <img src={dev.logo_url} alt="" className="w-full h-full object-contain" /> : <Building2 className="w-6 h-6" style={{ color: T.textMuted }} />}
               </div>
-              <InfoList rows={[['Tax ID', <span key="t" className="font-mono">{dev.taxId}</span>], ['Address', dev.address], ['Website', dev.website || '—']]} />
+              <InfoList rows={[['Tax ID', dev.tax_id ? <span key="t" className="font-mono">{dev.tax_id}</span> : '—'], ['Contact', dev.contact_email || dev.userEmail], ['Sales WhatsApp', `${(dev.sales_whatsapp || []).join(', ') || '—'}${plan ? ` (${(dev.sales_whatsapp || []).length} of ${plan.maxWhatsapp})` : ''}`]]} />
             </div>
 
-            <Section title="Owner account">
-              <InfoList rows={[['Name', dev.ownerName], ['Email', dev.ownerEmail], ['WhatsApp numbers', `${dev.whatsapp.join(', ')} (${dev.whatsapp.length} of ${plan?.maxWhatsapp})`]]} />
-            </Section>
-
             <Section title="Subscription">
-              {dev.subscription ? (
-                <InfoList rows={[
-                  ['Plan', `${plan?.name} · ${fmtUsd(plan?.priceUsd)}/month`],
-                  ['Status', <Pill key="s" tone={SUB_STATUS[dev.subscription.status][0]}>{SUB_STATUS[dev.subscription.status][1]}</Pill>],
-                  ['Term', dev.subscription.prepayMonths ? `${dev.subscription.prepayMonths} months prepaid` : 'Billed monthly'],
-                  ['Coupon', dev.subscription.coupon || '—'],
-                  ['MRR', fmtUsd(dev.subscription.mrrUsd)],
-                  ['Started', fmtDate(dev.subscription.startedAt)],
-                  ['Renews', dev.subscription.renewsAt ? fmtDate(dev.subscription.renewsAt) : '—'],
-                  ['Minimum term ends', fmtDate(dev.subscription.minTermEnd)],
-                ]} />
-              ) : <p className="text-[13px]" style={{ color: T.textMuted }}>No subscription yet — starts when the account is approved and the first payment comes in.</p>}
+              {sub ? (
+                <>
+                  <InfoList rows={[
+                    ['Plan', `${sub.planName} · ${fmtUsd(sub.planPriceUsd)}/month list`],
+                    ['Status', <StatusPill key="s" map={SUB_STATUS} s={sub.status} />],
+                    ['Term', `${sub.term_months} month${sub.term_months > 1 ? 's' : ''} · commitment ${sub.commitMonths || sub.term_months} months`],
+                    ['Payment method', sub.payment_method === 'bank' ? 'Bank transfer' : 'Card (Stripe)'],
+                    ['Coupon', sub.coupon_code || '—'],
+                    ['Quote', sub.quoteTotal != null ? `${fmtUsd(sub.quoteToday)} first month · ${fmtUsd(sub.quoteTotal)} over the commitment` : '—'],
+                    ['Current period', sub.current_period_start ? `${fmtDate(sub.current_period_start)} → ${fmtDate(sub.current_period_end)}` : 'Not paid yet'],
+                    ['Commitment ends', fmtDate(sub.commitment_end)],
+                    sub.past_due_since ? ['Past due since', fmtDate(sub.past_due_since)] : null,
+                    sub.cancel_at_period_end ? ['Cancels', `at the end of the period (${fmtDate(sub.current_period_end)})`] : null,
+                    ['Next bank invoice', dev.nextInvoice?.amount ? `${fmtUsd(dev.nextInvoice.amount)} (month ${dev.nextInvoice.month})` : NEXT_INVOICE_ERR[dev.nextInvoice?.error] || '—'],
+                    ['Sponsored zone', zone ? null : `${sub.zone || '—'}${sub.zone_city ? ` · ${sub.zone_city}` : ''}`],
+                  ].filter((r) => r && r[1] !== null)} />
+                  {zone ? (
+                    <div className="mt-3 grid gap-3 grid-cols-1 sm:grid-cols-[1fr_1fr_auto] items-end">
+                      <Field label="Zone (neighborhood)"><input className={inputCls} value={zone.zone} onChange={(e) => setZone({ ...zone, zone: e.target.value })} placeholder="Villa Morra" /></Field>
+                      <Field label="City"><input className={inputCls} value={zone.zoneCity} onChange={(e) => setZone({ ...zone, zoneCity: e.target.value })} placeholder="Asunción" /></Field>
+                      <div className="flex gap-2">
+                        <button type="button" className={btnSecondary} style={{ borderColor: T.borderLight }} onClick={() => setZone(null)}>Cancel</button>
+                        <button type="button" className={btnPrimary} onClick={saveZone} disabled={busy}>Save</button>
+                      </div>
+                    </div>
+                  ) : (
+                    <button type="button" className={`${btnSecondary} mt-2`} style={{ borderColor: T.borderLight }} onClick={() => setZone({ zone: sub.zone || '', zoneCity: sub.zone_city || '' })}>
+                      Change sponsored zone{plan && !plan.zones ? ' (this plan has no sponsored zone)' : ''}
+                    </button>
+                  )}
+                </>
+              ) : <p className="text-[13px]" style={{ color: T.textMuted }}>No subscription yet — the developer picks a plan on the website.</p>}
             </Section>
 
-            <Section title="Payments">
-              {dev.payments.length === 0 ? <p className="text-[13px]" style={{ color: T.textMuted }}>No payments yet.</p> : (
+            <Section title={`Invoices (${dev.invoices.length})`}>
+              {dev.invoices.length === 0 ? <p className="text-[13px]" style={{ color: T.textMuted }}>No invoices yet.</p> : (
                 <div className="overflow-x-auto rounded-[12px]" style={{ border: `1px solid ${T.borderLight}` }}>
-                  <table className="w-full text-[12.5px]" style={{ minWidth: 560 }}>
-                    <thead style={{ background: T.bgSurface }}><tr className="text-left" style={{ color: T.textMuted }}>{['Date', 'Invoice', 'What', 'Amount', 'Method', 'Status'].map((h) => <th key={h} className="px-3 py-2 font-medium">{h}</th>)}</tr></thead>
+                  <table className="w-full text-[12.5px]" style={{ minWidth: 640 }}>
+                    <thead style={{ background: T.bgSurface }}><tr className="text-left" style={{ color: T.textMuted }}>{['Number', 'Created', 'Amount', 'Kind', 'Period', 'Status', ''].map((h) => <th key={h} className="px-3 py-2 font-medium">{h}</th>)}</tr></thead>
                     <tbody>
-                      {dev.payments.map((p) => (
-                        <tr key={p.id} className="border-t" style={{ borderColor: T.borderLight }}>
-                          <td className="px-3 py-2 whitespace-nowrap">{fmtDate(p.date)}{p.due ? <span className="block text-[11px]" style={{ color: T.textMuted }}>due {fmtDate(p.due)}</span> : null}</td>
-                          <td className="px-3 py-2 font-mono text-[11.5px]">{p.id}</td>
-                          <td className="px-3 py-2">{p.desc}</td>
-                          <td className="px-3 py-2 tabular-nums whitespace-nowrap">{fmtUsd(p.amountUsd)}</td>
-                          <td className="px-3 py-2 whitespace-nowrap">{p.method}</td>
-                          <td className="px-3 py-2"><Pill tone={PAY_TONE[p.status] || 'neutral'}>{p.status}</Pill></td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </Section>
-
-            <Section title={`Projects (${projectsOf(dev.id).length} · limit ${plan?.maxProjects})`}>
-              {projectsOf(dev.id).length === 0 ? <p className="text-[13px]" style={{ color: T.textMuted }}>No projects yet.</p> : (
-                <div className="overflow-x-auto rounded-[12px]" style={{ border: `1px solid ${T.borderLight}` }}>
-                  <table className="w-full text-[12.5px]" style={{ minWidth: 520 }}>
-                    <thead style={{ background: T.bgSurface }}><tr className="text-left" style={{ color: T.textMuted }}>{['Project', 'Stage', 'Units', 'Status', 'WhatsApp clicks 30 d'].map((h) => <th key={h} className="px-3 py-2 font-medium">{h}</th>)}</tr></thead>
-                    <tbody>
-                      {projectsOf(dev.id).map((p) => (
-                        <tr key={p.id} className="border-t" style={{ borderColor: T.borderLight }}>
-                          <td className="px-3 py-2">{p.name}<span className="block text-[11px]" style={{ color: T.textMuted }}>{p.city} · {p.zone}</span></td>
-                          <td className="px-3 py-2 whitespace-nowrap">{STAGE_LABEL[p.stage]}</td>
-                          <td className="px-3 py-2 tabular-nums" style={{ color: p.units > (plan?.maxUnitsPerProject || 0) ? T.danger : undefined }}>{p.units}</td>
-                          <td className="px-3 py-2"><Pill tone={PROJECT_STATUS[p.approval][0]}>{PROJECT_STATUS[p.approval][1]}</Pill></td>
-                          <td className="px-3 py-2">
-                            <div className="flex items-center gap-2">
-                              <div className="h-1.5 rounded-full w-20 overflow-hidden" style={{ background: T.bgSurface }}>
-                                <div className="h-full rounded-full" style={{ width: `${Math.min(100, (p.clicks30d / 160) * 100)}%`, background: T.success }} />
-                              </div>
-                              <span className="tabular-nums">{p.clicks30d}</span>
-                            </div>
+                      {dev.invoices.map((i) => (
+                        <tr key={i.id} className="border-t align-top" style={{ borderColor: T.borderLight }}>
+                          <td className="px-3 py-2 font-mono text-[11.5px]">{i.number || '—'}{i.note ? <span className="block font-sans text-[11px]" style={{ color: T.textMuted }}>{i.note}</span> : null}</td>
+                          <td className="px-3 py-2 whitespace-nowrap">{fmtDate(i.created_at)}{i.due_at && i.status === 'open' ? <span className="block text-[11px]" style={{ color: T.textMuted }}>due {fmtDate(i.due_at)}</span> : null}{i.paid_at ? <span className="block text-[11px]" style={{ color: T.textMuted }}>paid {fmtDate(i.paid_at)}</span> : null}</td>
+                          <td className="px-3 py-2 tabular-nums whitespace-nowrap">{fmtUsd(i.amount_usd)}</td>
+                          <td className="px-3 py-2 whitespace-nowrap">{i.kind === 'bank' ? 'Bank' : 'Card'}</td>
+                          <td className="px-3 py-2 whitespace-nowrap">{i.period_start ? `${fmtDate(i.period_start)} → ${fmtDate(i.period_end)}` : '—'}</td>
+                          <td className="px-3 py-2"><StatusPill map={INVOICE_STATUS} s={i.status} /></td>
+                          <td className="px-3 py-2 whitespace-nowrap">
+                            {i.kind === 'bank' && i.status === 'open' ? (
+                              <span className="inline-flex gap-1.5">
+                                <button type="button" className={btnSecondary} style={{ borderColor: T.success, color: T.success }} onClick={() => markPaid(i)} disabled={busy}>Mark paid</button>
+                                <button type="button" className={btnSecondary} style={{ borderColor: T.borderLight, color: T.danger }} onClick={() => voidInv(i)} disabled={busy}>Void</button>
+                              </span>
+                            ) : i.hosted_url ? <a href={i.hosted_url} target="_blank" rel="noreferrer" className="underline">Stripe</a> : null}
                           </td>
                         </tr>
                       ))}
@@ -230,7 +237,29 @@ export default function DeveloperAccountsPage() {
                   </table>
                 </div>
               )}
-              <p className="text-[11.5px] mt-1.5" style={{ color: T.textMuted }}>Enquiries = taps on the project&apos;s WhatsApp button, last 30 days (sample).</p>
+            </Section>
+
+            <Section title={`Projects (${dev.projects.length}${plan ? ` · limit ${plan.maxProjects}` : ''})`}>
+              {dev.projects.length === 0 ? <p className="text-[13px]" style={{ color: T.textMuted }}>No projects yet.</p> : (
+                <div className="overflow-x-auto rounded-[12px]" style={{ border: `1px solid ${T.borderLight}` }}>
+                  <table className="w-full text-[12.5px]" style={{ minWidth: 600 }}>
+                    <thead style={{ background: T.bgSurface }}><tr className="text-left" style={{ color: T.textMuted }}>{['Project', 'Stage', 'Units (available / total)', 'Status', 'WhatsApp 30 d', 'Total'].map((h) => <th key={h} className="px-3 py-2 font-medium">{h}</th>)}</tr></thead>
+                    <tbody>
+                      {dev.projects.map((p) => (
+                        <tr key={p.id} className="border-t" style={{ borderColor: T.borderLight }}>
+                          <td className="px-3 py-2">{p.name}<span className="block text-[11px]" style={{ color: T.textMuted }}>{p.city}{p.zone ? ` · ${p.zone}` : ''}</span></td>
+                          <td className="px-3 py-2 whitespace-nowrap">{STAGE_LABEL[p.stage] || p.stage}</td>
+                          <td className="px-3 py-2 tabular-nums" style={{ color: plan && p.units.total > plan.maxUnits ? T.danger : undefined }}>{p.units.available} / {p.units.total}<span className="block text-[11px]" style={{ color: T.textMuted }}>{p.units.active} listed</span></td>
+                          <td className="px-3 py-2"><StatusPill map={PROJECT_STATUS} s={p.status} /></td>
+                          <td className="px-3 py-2 tabular-nums">{p.enquiries.last30}</td>
+                          <td className="px-3 py-2 tabular-nums">{p.enquiries.total}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              <p className="text-[11.5px] mt-1.5" style={{ color: T.textMuted }}>Enquiries = taps on the project&apos;s WhatsApp buttons (web + app).</p>
             </Section>
           </>
         ) : null}

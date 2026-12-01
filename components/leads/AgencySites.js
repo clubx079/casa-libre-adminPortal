@@ -36,6 +36,15 @@ function People({ list }) {
       <p className="px-3 py-2 text-[11px] font-semibold uppercase tracking-wider" style={{ color: T.textSecondary, borderBottom: `1px solid ${T.borderLight}` }}>
         {agents} agent{agents === 1 ? '' : 's'} · {list.length - agents} company record{list.length - agents === 1 ? '' : 's'}
       </p>
+      {/* the company record's note (e.g. where its agents came from, what the re-check found) */}
+      {sorted.filter((r) => r.category !== 'agent' && String(r.notes || '').trim()).map((r) => (
+        <div key={`note-${r.id}`} className="px-3 py-2 text-xs whitespace-pre-wrap" style={{ color: T.textBody, background: T.bgSurface, borderBottom: `1px solid ${T.borderLight}` }}>
+          <span className="font-semibold" style={{ color: T.textSecondary }}>Note · </span>
+          {String(r.notes).trim().split(/(https?:\/\/[^\s)]+)/g).map((part, i) => (/^https?:\/\//.test(part)
+            ? <a key={i} href={part} target="_blank" rel="noreferrer" className="hover:underline" style={{ color: T.info }}>{part}</a>
+            : <span key={i}>{part}</span>))}
+        </div>
+      ))}
       <div style={{ maxHeight: 280, overflow: 'auto' }}>
         <table className="w-full text-xs">
           <tbody>

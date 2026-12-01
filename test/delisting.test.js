@@ -45,6 +45,11 @@ describe('delistUnseen', () => {
     expect(p.q).toMatch(/admin_status=eq\.active/);
     expect(db.calls.find((c) => c.t === 'scrape_sources').patch.config).toMatchObject({ full_pass_days: 7, last_full_pass_delisted: 12 });
   });
+  it('keeps settings saved during the run (e.g. why the cost guard stopped it)', async () => {
+    const db = { ...fakeDb({ live: 100, unseen: 95 }), select: async () => [{ config: { full_pass_days: 7, cost_guard: { reason: 'cost limit' } } }] };
+    await delistUnseen({ db, source, runStartIso: '2026-10-24T06:00:00Z', reachedEnd: false, found: 50, now: new Date(now) });
+    expect(db.calls.find((c) => c.t === 'scrape_sources').patch.config).toMatchObject({ cost_guard: { reason: 'cost limit' } });
+  });
   it('a broken pass changes no listing', async () => {
     const db = fakeDb({ live: 100, unseen: 95 });
     const r = await delistUnseen({ db, source, runStartIso: '2026-10-24T06:00:00Z', reachedEnd: true, found: 5, now: new Date(now) });

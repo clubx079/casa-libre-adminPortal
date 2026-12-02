@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { summarizePush, kindLabel, PUSH_RANGES } from '../lib/pushStats.js';
+import { summarizePush, kindLabel, PUSH_RANGES, tokenHash, matchOpens } from '../lib/pushStats.js';
 
 const NOW = Date.parse('2026-12-02T12:00:00Z');
 const ago = (d) => new Date(NOW - d * 86400000).toISOString();
@@ -30,7 +30,8 @@ const rows = {
 describe('summarizePush', () => {
   it('counts sends, people and phones inside the period', () => {
     const s = summarizePush(rows, { days: 7, now: NOW });
-    expect(s.totals).toEqual({ sent: 3, failed: 1, people: 2, ios: 1, android: 2 });
+    expect(s.totals).toEqual({ sent: 3, failed: 1, people: 2, ios: 1, android: 2, opened: 0, trackedSent: 0 });
+    expect(s.tracking).toEqual({ since: null, opens: 0 });
   });
 
   it('all time (days 0) includes every row', () => {
@@ -71,5 +72,28 @@ describe('summarizePush', () => {
     expect(kindLabel('price_drop')).toBe('price_drop');
     const s = summarizePush({ ...rows, logs: [{ user_id: 'u1', token: 'A1', kind: 'price_drop', status: 'ok', created_at: ago(1) }] }, { days: 7, now: NOW });
     expect(s.kinds.find((k) => k.kind === 'price_drop')).toMatchObject({ sent: 1, label: 'price_drop' });
+  });
+
+  it('clicks: matched to the same phone + kind sent before the tap, once each', () => {
+    const A1 = tokenHash('A1');
+    const opens = [
+      { token_hash: A1, kind: 'contact', at: ago(0.9), received_at: ago(1) },   // → contact of 1 day ago
+      { token_hash: A1, kind: 'contact', at: ago(0.8), received_at: ago(1) },   // same one again → next best (5 days ago)
+      { token_hash: A1, kind: 'promo', at: ago(0.5) },                          // no promo on that phone → ignored
+      { token_hash: tokenHash('I1'), kind: 'promo', at: ago(3) },               // before the promo was sent → ignored
+    ];
+    const s = summarizePush({ ...rows, opens }, { days: 30, now: NOW });
+    expect(s.totals.opened).toBe(2);
+    expect(s.tracking).toEqual({ since: ago(3), opens: 4 });
+    expect(s.totals.trackedSent).toBe(2);   // sent from 1 day before the first tap: the 2 days-ago promo + 1 day-ago contact
+    expect(s.kinds.find((k) => k.kind === 'contact')).toMatchObject({ opened: 2 });
+    expect(s.people[0].opened).toBe(2);
+    expect(s.recent[0]).toMatchObject({ kind: 'contact', openedAt: ago(0.9), tracked: true });
+  });
+
+  it('tokenHash matches the app (FNV-1a 32)', () => {
+    expect(tokenHash('a')).toBe('e40c292c');
+    expect(tokenHash('')).toBe(null);
+    expect(matchOpens([], [{ token_hash: 'x', kind: 'contact', at: ago(1) }]).size).toBe(0);
   });
 });

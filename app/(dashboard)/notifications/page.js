@@ -1,17 +1,18 @@
 // App notifications: every push notification the website sent to the mobile app in the active
 // country — how many, which kinds (what triggers each and how often), who got them on which
-// phone (iPhone / Android), and the full list. Read-only. Data: lib/pushData.js → lib/pushStats.js.
+// phone (iPhone / Android), which were opened (tapped), and the full list with each message in
+// English (button for the original). Read-only. Data: lib/pushData.js → lib/pushStats.js.
 import Link from 'next/link';
 import { activeCountry } from '@/lib/adminCountry';
 import { pushFor } from '@/lib/pushData';
 import { PUSH_RANGES, CHANNEL_LABELS } from '@/lib/pushStats';
 import { Card, CardNote } from '@/components/AdminCard';
+import PushMessage from '@/components/PushMessage';
 
 export const dynamic = 'force-dynamic';
 
 const NAMES = { py: 'Paraguay', uy: 'Uruguay', bo: 'Bolivia', ve: 'Venezuela', sv: 'El Salvador' };
 const TZ = { py: 'America/Asuncion', bo: 'America/La_Paz', uy: 'America/Montevideo', ve: 'America/Caracas', sv: 'America/El_Salvador' };
-const LIST_MAX = 300;
 const fmt = (v) => (v == null ? '—' : Number(v).toLocaleString('en-US'));
 const when = (iso, cc) => {
   if (!iso) return '—';
@@ -20,6 +21,9 @@ const when = (iso, cc) => {
   } catch { return String(iso).slice(0, 16).replace('T', ' '); }
 };
 const PHONE = { ios: 'iPhone', android: 'Android', unknown: '—' };
+const pct = (a, b) => (b ? `${Math.round((a / b) * 100)}%` : '—');
+// opened count, or "—" while taps aren't tracked yet
+const Opened = ({ n, of, on }) => (on ? <>{fmt(n)}{of ? <span className="block text-[11px] text-ink/45">{pct(n, of)}</span> : null}</> : <span className="text-ink/35">—</span>);
 
 function Metric({ label, value, sub }) {
   return (
@@ -36,7 +40,7 @@ const Phone = ({ p }) => (
   <span className={`inline-block text-[11.5px] font-medium px-2 py-[1px] rounded-full ${p === 'ios' ? 'bg-ink text-paper' : p === 'android' ? 'bg-[#E4F1E9] text-[#0F6E56]' : 'bg-ink/5 text-ink/50'}`}>{PHONE[p] || p}</span>
 );
 
-function Kinds({ rows, cc }) {
+function Kinds({ rows, cc, on }) {
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-[13px]">
@@ -50,6 +54,7 @@ function Kinds({ rows, cc }) {
             <th scope="col" className="text-right font-medium px-3 py-2.5">People</th>
             <th scope="col" className="text-right font-medium px-3 py-2.5">iPhone</th>
             <th scope="col" className="text-right font-medium px-3 py-2.5">Android</th>
+            <th scope="col" className="text-right font-medium px-3 py-2.5">Opened</th>
             <th scope="col" className="text-right font-medium px-5 py-2.5">Last sent</th>
           </tr>
         </thead>
@@ -64,6 +69,7 @@ function Kinds({ rows, cc }) {
               <td className="px-3 py-2.5 text-right tabular-nums">{fmt(k.people)}</td>
               <td className="px-3 py-2.5 text-right tabular-nums">{fmt(k.ios)}</td>
               <td className="px-3 py-2.5 text-right tabular-nums">{fmt(k.android)}</td>
+              <td className="px-3 py-2.5 text-right tabular-nums"><Opened n={k.opened} of={k.trackedSent} on={on} /></td>
               <td className="px-5 py-2.5 text-right whitespace-nowrap text-ink/60">{when(k.last, cc)}</td>
             </tr>
           ))}
@@ -73,7 +79,7 @@ function Kinds({ rows, cc }) {
   );
 }
 
-function People({ rows, cc }) {
+function People({ rows, cc, on }) {
   if (!rows.length) return <p className="p-5 text-[13px] text-ink/50">Nobody got a notification in this period.</p>;
   return (
     <div className="overflow-x-auto">
@@ -83,6 +89,7 @@ function People({ rows, cc }) {
             <th scope="col" className="text-left font-medium px-5 py-2.5">Person</th>
             <th scope="col" className="text-left font-medium px-3 py-2.5">Phone</th>
             <th scope="col" className="text-right font-medium px-3 py-2.5">Notifications</th>
+            <th scope="col" className="text-right font-medium px-3 py-2.5">Opened</th>
             <th scope="col" className="text-left font-medium px-3 py-2.5">Which ones</th>
             <th scope="col" className="text-right font-medium px-3 py-2.5">Last received</th>
             <th scope="col" className="text-right font-medium px-5 py-2.5" title="Last time the app on their phone checked in (opened while signed in, notifications allowed)">Phone last seen</th>
@@ -97,6 +104,7 @@ function People({ rows, cc }) {
               </td>
               <td className="px-3 py-2.5 whitespace-nowrap space-x-1">{p.platforms.length ? p.platforms.map((x) => <Phone key={x} p={x} />) : <Phone p="unknown" />}</td>
               <td className="px-3 py-2.5 text-right tabular-nums font-semibold">{fmt(p.sent)}{p.failed ? <span className="block text-[11px] font-normal text-[#B3261E]">{fmt(p.failed)} failed</span> : null}</td>
+              <td className="px-3 py-2.5 text-right tabular-nums"><Opened n={p.opened} on={on} /></td>
               <td className="px-3 py-2.5">
                 <div className="flex flex-wrap gap-1">
                   {p.kinds.map((k) => <span key={k.kind} className="text-[11.5px] px-2 py-[1px] rounded-full bg-[#F4EFE6] text-ink/75 whitespace-nowrap">{k.label}{k.n > 1 ? ` ×${k.n}` : ''}</span>)}
@@ -112,9 +120,9 @@ function People({ rows, cc }) {
   );
 }
 
-function Log({ rows, cc }) {
+function Log({ rows, total, cc }) {
   if (!rows.length) return <p className="p-5 text-[13px] text-ink/50">No notifications in this period.</p>;
-  const shown = rows.slice(0, LIST_MAX);
+  const shown = rows;
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-[13px]">
@@ -125,7 +133,8 @@ function Log({ rows, cc }) {
             <th scope="col" className="text-left font-medium px-3 py-2.5">Notification</th>
             <th scope="col" className="text-left font-medium px-3 py-2.5">Message</th>
             <th scope="col" className="text-left font-medium px-3 py-2.5">Phone</th>
-            <th scope="col" className="text-left font-medium px-5 py-2.5">Result</th>
+            <th scope="col" className="text-left font-medium px-3 py-2.5">Result</th>
+            <th scope="col" className="text-left font-medium px-5 py-2.5">Opened</th>
           </tr>
         </thead>
         <tbody>
@@ -135,20 +144,24 @@ function Log({ rows, cc }) {
               <td className="px-3 py-2.5 min-w-[160px]"><span className="font-semibold text-ink">{r.name}</span>{r.team ? <Team /> : null}</td>
               <td className="px-3 py-2.5 whitespace-nowrap">{r.label}</td>
               <td className="px-3 py-2.5 min-w-[260px] max-w-[460px]">
-                <p className="font-medium text-ink">{r.title}</p>
-                <p className="text-[12px] text-ink/55">{r.body}</p>
+                <PushMessage title={r.title} body={r.body} titleEn={r.titleEn} bodyEn={r.bodyEn} />
               </td>
               <td className="px-3 py-2.5"><Phone p={r.platform} /></td>
-              <td className="px-5 py-2.5 whitespace-nowrap">
+              <td className="px-3 py-2.5 whitespace-nowrap">
                 {r.status === 'ok'
                   ? <span className="text-[12px] font-medium text-[#0F6E56]">Sent</span>
                   : <span className="text-[12px] font-medium text-[#B3261E]" title={r.error || ''}>Failed{r.error ? ` · ${String(r.error).slice(0, 40)}` : ''}</span>}
+              </td>
+              <td className="px-5 py-2.5 whitespace-nowrap text-[12px]">
+                {r.openedAt ? <span className="font-medium text-[#0F6E56]">Opened · {when(r.openedAt, cc)}</span>
+                  : r.tracked && r.status === 'ok' ? <span className="text-ink/45">Not opened</span>
+                  : <span className="text-ink/35" title="Sent before the app started counting taps">—</span>}
               </td>
             </tr>
           ))}
         </tbody>
       </table>
-      {rows.length > LIST_MAX ? <p className="px-5 py-2.5 text-[11.5px] text-ink/45 border-t border-ink/10">Showing the newest {LIST_MAX} of {fmt(rows.length)}. Pick a shorter period to see the rest.</p> : null}
+      {total > rows.length ? <p className="px-5 py-2.5 text-[11.5px] text-ink/45 border-t border-ink/10">Showing the newest {fmt(rows.length)} of {fmt(total)}. Pick a shorter period to see the rest.</p> : null}
     </div>
   );
 }
@@ -161,6 +174,7 @@ export default async function NotificationsPage({ searchParams }) {
   try { d = await pushFor(cc, range); } catch (e) { err = String(e?.message || e).slice(0, 200); }
   const period = range ? `Last ${range} days` : 'All time';
   const offTotal = d ? Object.values(d.phones.off).reduce((a, b) => a + b, 0) : 0;
+  const on = !!d?.tracking?.since;
 
   return (
     <div className="max-w-[1320px] space-y-6">
@@ -185,11 +199,13 @@ export default async function NotificationsPage({ searchParams }) {
         <>
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
             <Card title="Sent" sub={`${period}. One notification per phone.`}>
-              <div className="p-5 grid grid-cols-2 sm:grid-cols-4 gap-4">
+              <div className="p-5 grid grid-cols-2 sm:grid-cols-5 gap-4">
                 <Metric label="Notifications sent" value={d.totals.sent} sub={d.totals.failed ? `${fmt(d.totals.failed)} failed` : 'none failed'} />
                 <Metric label="People reached" value={d.totals.people} />
                 <Metric label="To iPhones" value={d.totals.ios} />
                 <Metric label="To Android" value={d.totals.android} />
+                <Metric label="Opened (tapped)" value={on ? d.totals.opened : null}
+                  sub={on ? `${pct(d.totals.opened, d.totals.trackedSent)} of ${fmt(d.totals.trackedSent)} sent since taps are counted` : 'Not counted yet: needs the app update'} />
               </div>
             </Card>
             <Card title="Phones that can get notifications" sub="Right now. A phone is added only after the person taps Allow in the app.">
@@ -204,19 +220,19 @@ export default async function NotificationsPage({ searchParams }) {
           </div>
 
           <Card title="What we send" aside={<CardNote>{period} · every kind the website can send</CardNote>}>
-            <Kinds rows={d.kinds} cc={cc} />
+            <Kinds rows={d.kinds} cc={cc} on={on} />
           </Card>
 
           <Card title="Who got them" aside={<CardNote>{fmt(d.people.length)} {d.people.length === 1 ? 'person' : 'people'} · {period.toLowerCase()}</CardNote>}>
-            <People rows={d.people} cc={cc} />
+            <People rows={d.people} cc={cc} on={on} />
           </Card>
 
-          <Card title="Every notification" aside={<CardNote>Newest first · times in {NAMES[cc] || cc.toUpperCase()} time</CardNote>}>
-            <Log rows={d.recent} cc={cc} />
+          <Card title="Every notification" aside={<CardNote>Newest first · in English{d.translated ? '' : ' when the translation answers'} · times in {NAMES[cc] || cc.toUpperCase()} time</CardNote>}>
+            <Log rows={d.recent} total={d.recentTotal} cc={cc} />
           </Card>
 
           <p className="text-[11.5px] text-ink/40">
-            &quot;Sent&quot; = accepted by Expo for Apple / Google. Apple and Google don&apos;t tell us whether the person saw it, and the app doesn&apos;t record taps yet.
+            &quot;Sent&quot; = accepted by Expo for Apple / Google. &quot;Opened&quot; = the person tapped it (the app reports each tap{on ? `; counted since ${when(d.tracking.since, cc)}` : ' once the app update with tap counting is out'}); a notification seen but not tapped can&apos;t be counted. Messages are machine-translated to English; &quot;See original&quot; shows the exact words sent.
             &quot;Failed&quot; = refused (for example, the app was removed from that phone — that phone is then dropped). Team accounts are marked <Team />. Removed phones (signed out or uninstalled): {fmt(d.phones.removed)}.
           </p>
         </>

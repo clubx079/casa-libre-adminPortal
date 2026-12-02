@@ -310,7 +310,7 @@ export default function PaidListingsPage() {
               <thead><tr className="text-left" style={{ color: T.textMuted }}><th className="py-2 pr-3 font-medium">Listing</th><th className="py-2 pr-3 font-medium">Owner</th><th className="py-2 pr-3 font-medium">State</th><th className="py-2 pr-3 font-medium">Listed</th><th className="py-2 font-medium">Until</th></tr></thead>
               <tbody>
                 {data.listings.map((l) => {
-                  const [tone, label] = l.gift && l.state === 'active' ? ['success', 'Free gift · live'] : STATE[l.state] || ['neutral', l.state || '—'];
+                  const [tone, label] = l.gift && l.state === 'active' ? ['success', 'Free gift · live'] : l.fromFree && l.state === 'active' ? ['success', 'Free (monthly slot) · live'] : STATE[l.state] || ['neutral', l.state || '—'];
                   return (
                     <tr key={l.id} className="border-t" style={{ borderColor: T.borderLight }}>
                       <td className="py-2 pr-3">{l.title || String(l.id).slice(0, 8)}</td>

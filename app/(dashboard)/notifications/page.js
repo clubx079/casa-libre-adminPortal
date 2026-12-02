@@ -1,0 +1,226 @@
+// App notifications: every push notification the website sent to the mobile app in the active
+// country — how many, which kinds (what triggers each and how often), who got them on which
+// phone (iPhone / Android), and the full list. Read-only. Data: lib/pushData.js → lib/pushStats.js.
+import Link from 'next/link';
+import { activeCountry } from '@/lib/adminCountry';
+import { pushFor } from '@/lib/pushData';
+import { PUSH_RANGES, CHANNEL_LABELS } from '@/lib/pushStats';
+import { Card, CardNote } from '@/components/AdminCard';
+
+export const dynamic = 'force-dynamic';
+
+const NAMES = { py: 'Paraguay', uy: 'Uruguay', bo: 'Bolivia', ve: 'Venezuela', sv: 'El Salvador' };
+const TZ = { py: 'America/Asuncion', bo: 'America/La_Paz', uy: 'America/Montevideo', ve: 'America/Caracas', sv: 'America/El_Salvador' };
+const LIST_MAX = 300;
+const fmt = (v) => (v == null ? '—' : Number(v).toLocaleString('en-US'));
+const when = (iso, cc) => {
+  if (!iso) return '—';
+  try {
+    return new Intl.DateTimeFormat('en-GB', { timeZone: TZ[cc] || TZ.py, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(iso));
+  } catch { return String(iso).slice(0, 16).replace('T', ' '); }
+};
+const PHONE = { ios: 'iPhone', android: 'Android', unknown: '—' };
+
+function Metric({ label, value, sub }) {
+  return (
+    <div className="min-w-0">
+      <p className="text-[12px] text-ink/55">{label}</p>
+      <p className="text-[24px] leading-tight font-bold tabular-nums text-ink mt-0.5">{fmt(value)}</p>
+      {sub ? <p className="text-[11.5px] text-ink/45 mt-0.5">{sub}</p> : null}
+    </div>
+  );
+}
+
+const Team = () => <span className="ml-1.5 align-middle text-[10.5px] font-semibold uppercase tracking-wide px-1.5 py-[1px] rounded bg-[#ECE6DA] text-ink/60">team</span>;
+const Phone = ({ p }) => (
+  <span className={`inline-block text-[11.5px] font-medium px-2 py-[1px] rounded-full ${p === 'ios' ? 'bg-ink text-paper' : p === 'android' ? 'bg-[#E4F1E9] text-[#0F6E56]' : 'bg-ink/5 text-ink/50'}`}>{PHONE[p] || p}</span>
+);
+
+function Kinds({ rows, cc }) {
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-[13px]">
+        <thead>
+          <tr className="border-b border-ink/10 text-[12px] text-ink/50">
+            <th scope="col" className="text-left font-medium px-5 py-2.5">Notification</th>
+            <th scope="col" className="text-left font-medium px-3 py-2.5">Who gets it</th>
+            <th scope="col" className="text-left font-medium px-3 py-2.5">When it is sent</th>
+            <th scope="col" className="text-left font-medium px-3 py-2.5">How often</th>
+            <th scope="col" className="text-right font-medium px-3 py-2.5">Sent</th>
+            <th scope="col" className="text-right font-medium px-3 py-2.5">People</th>
+            <th scope="col" className="text-right font-medium px-3 py-2.5">iPhone</th>
+            <th scope="col" className="text-right font-medium px-3 py-2.5">Android</th>
+            <th scope="col" className="text-right font-medium px-5 py-2.5">Last sent</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((k) => (
+            <tr key={k.kind} className="border-b border-ink/10 last:border-b-0 align-top">
+              <th scope="row" className="text-left font-semibold text-ink px-5 py-2.5 whitespace-nowrap">{k.label}</th>
+              <td className="px-3 py-2.5 text-ink/70">{k.who}</td>
+              <td className="px-3 py-2.5 text-ink/70 min-w-[200px]">{k.when}</td>
+              <td className="px-3 py-2.5 text-ink/70 min-w-[170px]">{k.often}</td>
+              <td className="px-3 py-2.5 text-right tabular-nums font-semibold">{fmt(k.sent)}{k.failed ? <span className="block text-[11px] font-normal text-[#B3261E]">{fmt(k.failed)} failed</span> : null}</td>
+              <td className="px-3 py-2.5 text-right tabular-nums">{fmt(k.people)}</td>
+              <td className="px-3 py-2.5 text-right tabular-nums">{fmt(k.ios)}</td>
+              <td className="px-3 py-2.5 text-right tabular-nums">{fmt(k.android)}</td>
+              <td className="px-5 py-2.5 text-right whitespace-nowrap text-ink/60">{when(k.last, cc)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function People({ rows, cc }) {
+  if (!rows.length) return <p className="p-5 text-[13px] text-ink/50">Nobody got a notification in this period.</p>;
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-[13px]">
+        <thead>
+          <tr className="border-b border-ink/10 text-[12px] text-ink/50">
+            <th scope="col" className="text-left font-medium px-5 py-2.5">Person</th>
+            <th scope="col" className="text-left font-medium px-3 py-2.5">Phone</th>
+            <th scope="col" className="text-right font-medium px-3 py-2.5">Notifications</th>
+            <th scope="col" className="text-left font-medium px-3 py-2.5">Which ones</th>
+            <th scope="col" className="text-right font-medium px-3 py-2.5">Last received</th>
+            <th scope="col" className="text-right font-medium px-5 py-2.5" title="Last time the app on their phone checked in (opened while signed in, notifications allowed)">Phone last seen</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((p) => (
+            <tr key={p.id} className="border-b border-ink/10 last:border-b-0 align-top">
+              <td className="px-5 py-2.5 min-w-[200px]">
+                <p className="font-semibold text-ink">{p.name}{p.team ? <Team /> : null}</p>
+                {p.email && p.email !== p.name ? <p className="text-[11.5px] text-ink/50 truncate max-w-[280px]" title={p.email}>{p.email}</p> : null}
+              </td>
+              <td className="px-3 py-2.5 whitespace-nowrap space-x-1">{p.platforms.length ? p.platforms.map((x) => <Phone key={x} p={x} />) : <Phone p="unknown" />}</td>
+              <td className="px-3 py-2.5 text-right tabular-nums font-semibold">{fmt(p.sent)}{p.failed ? <span className="block text-[11px] font-normal text-[#B3261E]">{fmt(p.failed)} failed</span> : null}</td>
+              <td className="px-3 py-2.5">
+                <div className="flex flex-wrap gap-1">
+                  {p.kinds.map((k) => <span key={k.kind} className="text-[11.5px] px-2 py-[1px] rounded-full bg-[#F4EFE6] text-ink/75 whitespace-nowrap">{k.label}{k.n > 1 ? ` ×${k.n}` : ''}</span>)}
+                </div>
+              </td>
+              <td className="px-3 py-2.5 text-right whitespace-nowrap text-ink/60">{when(p.last, cc)}</td>
+              <td className="px-5 py-2.5 text-right whitespace-nowrap text-ink/60">{when(p.phoneLastSeen, cc)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function Log({ rows, cc }) {
+  if (!rows.length) return <p className="p-5 text-[13px] text-ink/50">No notifications in this period.</p>;
+  const shown = rows.slice(0, LIST_MAX);
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-[13px]">
+        <thead>
+          <tr className="border-b border-ink/10 text-[12px] text-ink/50">
+            <th scope="col" className="text-left font-medium px-5 py-2.5">Sent</th>
+            <th scope="col" className="text-left font-medium px-3 py-2.5">To</th>
+            <th scope="col" className="text-left font-medium px-3 py-2.5">Notification</th>
+            <th scope="col" className="text-left font-medium px-3 py-2.5">Message</th>
+            <th scope="col" className="text-left font-medium px-3 py-2.5">Phone</th>
+            <th scope="col" className="text-left font-medium px-5 py-2.5">Result</th>
+          </tr>
+        </thead>
+        <tbody>
+          {shown.map((r, i) => (
+            <tr key={`${r.at}-${i}`} className="border-b border-ink/10 last:border-b-0 align-top">
+              <td className="px-5 py-2.5 whitespace-nowrap text-ink/60">{when(r.at, cc)}</td>
+              <td className="px-3 py-2.5 min-w-[160px]"><span className="font-semibold text-ink">{r.name}</span>{r.team ? <Team /> : null}</td>
+              <td className="px-3 py-2.5 whitespace-nowrap">{r.label}</td>
+              <td className="px-3 py-2.5 min-w-[260px] max-w-[460px]">
+                <p className="font-medium text-ink">{r.title}</p>
+                <p className="text-[12px] text-ink/55">{r.body}</p>
+              </td>
+              <td className="px-3 py-2.5"><Phone p={r.platform} /></td>
+              <td className="px-5 py-2.5 whitespace-nowrap">
+                {r.status === 'ok'
+                  ? <span className="text-[12px] font-medium text-[#0F6E56]">Sent</span>
+                  : <span className="text-[12px] font-medium text-[#B3261E]" title={r.error || ''}>Failed{r.error ? ` · ${String(r.error).slice(0, 40)}` : ''}</span>}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {rows.length > LIST_MAX ? <p className="px-5 py-2.5 text-[11.5px] text-ink/45 border-t border-ink/10">Showing the newest {LIST_MAX} of {fmt(rows.length)}. Pick a shorter period to see the rest.</p> : null}
+    </div>
+  );
+}
+
+export default async function NotificationsPage({ searchParams }) {
+  const cc = activeCountry();
+  const raw = Number(searchParams?.days);
+  const range = PUSH_RANGES.includes(raw) && searchParams?.days != null ? raw : 30;
+  let d = null; let err = null;
+  try { d = await pushFor(cc, range); } catch (e) { err = String(e?.message || e).slice(0, 200); }
+  const period = range ? `Last ${range} days` : 'All time';
+  const offTotal = d ? Object.values(d.phones.off).reduce((a, b) => a + b, 0) : 0;
+
+  return (
+    <div className="max-w-[1320px] space-y-6">
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="text-[28px] font-bold tracking-head text-ink">Notifications</h1>
+          <p className="text-[13.5px] text-ink/55 mt-0.5">Notifications sent to the Casa-Libre app (iPhone and Android) in {NAMES[cc] || cc.toUpperCase()}: which kinds, how often, and who got them.</p>
+        </div>
+        <nav aria-label="Period" className="inline-flex rounded-full border border-ink/15 bg-white p-1">
+          {PUSH_RANGES.map((n) => (
+            <Link key={n} href={`/notifications?days=${n}`} aria-current={n === range ? 'page' : undefined}
+              className={`px-3.5 py-1.5 rounded-full text-[12.5px] font-medium ${n === range ? 'bg-ink text-paper' : 'text-ink/65 hover:bg-ink/5'}`}>
+              {n ? `${n} days` : 'All time'}
+            </Link>
+          ))}
+        </nav>
+      </header>
+
+      {err ? <p className="rounded-[14px] px-4 py-3 text-[13px]" style={{ background: '#FBEDE9', color: '#8A2B16' }}>Couldn&apos;t load the notifications: {err}</p> : null}
+
+      {d ? (
+        <>
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
+            <Card title="Sent" sub={`${period}. One notification per phone.`}>
+              <div className="p-5 grid grid-cols-2 sm:grid-cols-4 gap-4">
+                <Metric label="Notifications sent" value={d.totals.sent} sub={d.totals.failed ? `${fmt(d.totals.failed)} failed` : 'none failed'} />
+                <Metric label="People reached" value={d.totals.people} />
+                <Metric label="To iPhones" value={d.totals.ios} />
+                <Metric label="To Android" value={d.totals.android} />
+              </div>
+            </Card>
+            <Card title="Phones that can get notifications" sub="Right now. A phone is added only after the person taps Allow in the app.">
+              <div className="p-5 grid grid-cols-2 sm:grid-cols-4 gap-4">
+                <Metric label="Phones registered" value={d.phones.registered} sub={`${fmt(d.phones.ios)} iPhone · ${fmt(d.phones.android)} Android`} />
+                <Metric label="People" value={d.phones.people} />
+                <Metric label="Never got one" value={d.phones.neverNotified} sub="registered, nothing sent yet" />
+                <Metric label="Switched off in the app" value={offTotal}
+                  sub={Object.entries(d.phones.off).map(([c, n]) => `${CHANNEL_LABELS[c]} ${n}`).join(' · ')} />
+              </div>
+            </Card>
+          </div>
+
+          <Card title="What we send" aside={<CardNote>{period} · every kind the website can send</CardNote>}>
+            <Kinds rows={d.kinds} cc={cc} />
+          </Card>
+
+          <Card title="Who got them" aside={<CardNote>{fmt(d.people.length)} {d.people.length === 1 ? 'person' : 'people'} · {period.toLowerCase()}</CardNote>}>
+            <People rows={d.people} cc={cc} />
+          </Card>
+
+          <Card title="Every notification" aside={<CardNote>Newest first · times in {NAMES[cc] || cc.toUpperCase()} time</CardNote>}>
+            <Log rows={d.recent} cc={cc} />
+          </Card>
+
+          <p className="text-[11.5px] text-ink/40">
+            &quot;Sent&quot; = accepted by Expo for Apple / Google. Apple and Google don&apos;t tell us whether the person saw it, and the app doesn&apos;t record taps yet.
+            &quot;Failed&quot; = refused (for example, the app was removed from that phone — that phone is then dropped). Team accounts are marked <Team />. Removed phones (signed out or uninstalled): {fmt(d.phones.removed)}.
+          </p>
+        </>
+      ) : null}
+    </div>
+  );
+}

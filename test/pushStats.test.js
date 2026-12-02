@@ -1,0 +1,75 @@
+import { describe, it, expect } from 'vitest';
+import { summarizePush, kindLabel, PUSH_RANGES } from '../lib/pushStats.js';
+
+const NOW = Date.parse('2026-12-02T12:00:00Z');
+const ago = (d) => new Date(NOW - d * 86400000).toISOString();
+
+const rows = {
+  tokens: [
+    { token: 'A1', user_id: 'u1', platform: 'android', enabled: true, last_seen_at: ago(1) },
+    { token: 'I1', user_id: 'u2', platform: 'ios', enabled: true, last_seen_at: ago(3) },
+    { token: 'I2', user_id: 'u3', platform: 'ios', enabled: true, last_seen_at: ago(40) },   // never notified
+    { token: 'X1', user_id: 'u4', platform: 'android', enabled: false, last_seen_at: ago(60) }, // removed
+  ],
+  users: [
+    { id: 'u1', full_name: 'Daniel', email: 'd@gmail.com' },
+    { id: 'u2', full_name: ' ', email: 'e@gmail.com' },
+    { id: 'u3', full_name: 'Roland', email: 'roland@ableman.co' },
+  ],
+  prefs: [{ user_id: 'u1', listings: true, saved: false, news: true }],
+  logs: [
+    { user_id: 'u1', token: 'A1', kind: 'contact', status: 'ok', title: 'T', body: 'B', created_at: ago(1) },
+    { user_id: 'u1', token: 'A1', kind: 'contact', status: 'ok', title: 'T', body: 'B', created_at: ago(5) },
+    { user_id: 'u1', token: 'A1', kind: 'share_feature', status: 'ok', title: 'S', body: 'B', created_at: ago(7.5) },
+    { user_id: 'u2', token: 'I1', kind: 'promo', status: 'ok', title: 'P', body: 'B', created_at: ago(2) },
+    { user_id: 'u2', token: 'I1', kind: 'views', status: 'error', error: 'DeviceNotRegistered', created_at: ago(2) },
+    { user_id: 'u1', token: 'A1', kind: 'drafts', status: 'ok', title: 'D', body: 'B', created_at: ago(45) },
+  ],
+};
+
+describe('summarizePush', () => {
+  it('counts sends, people and phones inside the period', () => {
+    const s = summarizePush(rows, { days: 7, now: NOW });
+    expect(s.totals).toEqual({ sent: 3, failed: 1, people: 2, ios: 1, android: 2 });
+  });
+
+  it('all time (days 0) includes every row', () => {
+    const s = summarizePush(rows, { days: 0, now: NOW });
+    expect(s.totals.sent).toBe(5);
+    expect(PUSH_RANGES).toContain(0);
+  });
+
+  it('phones: registered now, never notified, removed, switched off', () => {
+    const { phones } = summarizePush(rows, { days: 30, now: NOW });
+    expect(phones).toMatchObject({ registered: 3, ios: 2, android: 1, people: 3, neverNotified: 1, removed: 1 });
+    expect(phones.off).toEqual({ listings: 0, saved: 1, news: 0 });
+  });
+
+  it('lists every known kind (not test) with its counts', () => {
+    const { kinds } = summarizePush(rows, { days: 30, now: NOW });
+    const by = Object.fromEntries(kinds.map((k) => [k.kind, k]));
+    expect(Object.keys(by).sort()).toEqual(['contact', 'drafts', 'promo', 'share_feature', 'views']);
+    expect(by.contact).toMatchObject({ sent: 2, people: 1, android: 2, ios: 0, last: ago(1) });
+    expect(by.views).toMatchObject({ sent: 0, failed: 1 });
+    expect(by.drafts.sent).toBe(0);   // 45 days ago, outside 30
+  });
+
+  it('people: per-person counts, kinds, platform, team flag, name fallback', () => {
+    const { people } = summarizePush(rows, { days: 30, now: NOW, isTeam: (e) => e === 'e@gmail.com' });
+    expect(people[0]).toMatchObject({ id: 'u1', name: 'Daniel', sent: 3, platforms: ['android'], team: false, last: ago(1) });
+    expect(people[0].kinds).toEqual([{ kind: 'contact', label: 'Someone is interested', n: 2 }, { kind: 'share_feature', label: 'New: Share button', n: 1 }]);
+    expect(people[1]).toMatchObject({ id: 'u2', name: 'e@gmail.com', sent: 1, failed: 1, team: true, platforms: ['ios'] });
+  });
+
+  it('recent: newest first with platform and result', () => {
+    const { recent } = summarizePush(rows, { days: 30, now: NOW });
+    expect(recent.map((r) => r.kind)).toEqual(['contact', 'promo', 'views', 'contact', 'share_feature']);
+    expect(recent[2]).toMatchObject({ status: 'error', error: 'DeviceNotRegistered', platform: 'ios' });
+  });
+
+  it('unknown kinds keep their raw name', () => {
+    expect(kindLabel('price_drop')).toBe('price_drop');
+    const s = summarizePush({ ...rows, logs: [{ user_id: 'u1', token: 'A1', kind: 'price_drop', status: 'ok', created_at: ago(1) }] }, { days: 7, now: NOW });
+    expect(s.kinds.find((k) => k.kind === 'price_drop')).toMatchObject({ sent: 1, label: 'price_drop' });
+  });
+});

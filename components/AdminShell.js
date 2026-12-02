@@ -49,6 +49,7 @@ const GROUPS = [
   { key: 'app', label: 'Mobile app', icon: 'phone', items: [
     ['/app-installs', 'App installs', 'phone'],
     ['/app-updates', 'App updates', 'phone'],
+    ['/notifications', 'Notifications', 'bell'],
   ] },
   { key: 'data', label: 'Scrapers & jobs', icon: 'scrape', items: [
     ['/scrape', 'Scrapers', 'scrape'],

@@ -139,3 +139,102 @@ describe('page access', () => {
     expect(strip(fs.readFileSync('lib/adsCore.js', 'utf8'))).toBe(strip(fs.readFileSync(buyer, 'utf8')));
   });
 });
+
+// ── advertiser / ad page (summarizeAdvertiser), reach, cancel ──
+import { advertiserSlug, summarizeAdvertiser, clickLogCsv, reachCount, DAYPARTS } from '../lib/adsAdmin.js';
+
+describe('advertiser page', () => {
+  const AD = { id: 'ad-1', name: 'CasaLimpia — 7 cities', advertiser: 'CasaLimpia', status: 'active' };
+  const U = '11111111-2222-4333-8444-555555555555';
+  // 2026-12-01 is a Tuesday; 10:15 UTC = 07:15 in Asunción (UTC-3)
+  const ev = (o) => ({ id: Math.random(), ad_id: 'ad-1', kind: 'view', placement: 'mobile', property_id: 'p1', city: 'Asunción', barrio: 'Villa Morra', visitor_hash: 'h1', created_at: '2026-12-01T10:15:00Z', ...o });
+  const events = [
+    ev({}),
+    ev({ kind: 'click', target: 'whatsapp', ip: '181.1.1.1', visitor_country: 'PY', visitor_city: 'Luque', device: 'Android', user_id: U }),
+    ev({ kind: 'click', target: 'site', ip: '181.1.1.1', visitor_country: 'PY', visitor_city: 'Luque', device: 'Android', user_id: U, created_at: '2026-12-02T23:30:00Z' }),
+    ev({ property_id: 'p2', city: 'Luque', barrio: '', visitor_hash: 'h2', ip: '8.8.8.8', visitor_country: 'AR', device: 'iPhone', placement: 'app' }),
+  ];
+  const s = summarizeAdvertiser(events, {
+    ads: [AD], props: [{ id: 'p1', title: 'Depto en Villa Morra', city: 'Asunción', neighborhood: 'Villa Morra' }],
+    users: [{ id: U, full_name: 'Ana', email: 'ana@x.com', phone: '+595981000000' }],
+    since: '2026-12-01', now: Date.parse('2026-12-03T15:00:00Z'), tz: 'America/Asuncion',
+  });
+
+  it('slugs advertiser names', () => {
+    expect(advertiserSlug('CasaLimpia')).toBe('casalimpia');
+    expect(advertiserSlug('  Mudanzas Ñandú S.A. ')).toBe('mudanzas-nandu-s-a');
+    expect(advertiserSlug('')).toBe('advertiser');
+  });
+
+  it('totals: views, clicks per button, people, signed-in', () => {
+    expect(s.totals).toMatchObject({ views: 2, clicks: 2, wa: 1, site: 1, waPeople: 1, sitePeople: 1, signedIn: 1, people: 3, withIp: 3, events: 4 });
+    expect(s.totals.ctr).toBe(1);
+  });
+
+  it('every local day of the range, hours and weekday x hour in local time', () => {
+    expect(s.days.map((d) => d.day)).toEqual(['2026-12-01', '2026-12-02', '2026-12-03']);
+    expect(s.days[0]).toMatchObject({ views: 2, wa: 1, site: 0 });
+    expect(s.days[1]).toMatchObject({ site: 1 });                  // 23:30 UTC = 20:30 local, same day
+    expect(s.hours[7]).toMatchObject({ views: 2, wa: 1, clicks: 1 });
+    expect(s.hours[20]).toMatchObject({ site: 1 });
+    expect(s.heat[2][7]).toMatchObject({ views: 2, clicks: 1, people: 3 });   // Tuesday 07h
+    expect(s.heat[3][20]).toMatchObject({ clicks: 1, people: 1 });            // Wednesday 20h
+    expect(s.dayparts.find((d) => d.key === 'early')).toMatchObject({ views: 2, wa: 1, clicks: 1 });
+    expect(s.dayparts.find((d) => d.key === 'evening')).toMatchObject({ site: 1 });
+    expect(DAYPARTS.flatMap((d) => d.hours).sort((a, b) => a - b)).toEqual(Array.from({ length: 24 }, (_, i) => i));
+  });
+
+  it('listings, neighbourhoods, visitor places, devices, IPs and accounts', () => {
+    expect(s.listings[0]).toMatchObject({ id: 'p1', title: 'Depto en Villa Morra', barrio: 'Villa Morra', views: 1, wa: 1, site: 1 });
+    expect(s.areas[0]).toMatchObject({ city: 'Asunción', barrio: 'Villa Morra', clicks: 2 });
+    expect(s.cities.map((c) => c.city)).toEqual(['Asunción', 'Luque']);
+    expect(s.visitorPlaces.find((p) => p.city === 'Luque')).toMatchObject({ country: 'PY', people: 1, clicks: 2 });
+    expect(s.visitorCountries.map((c) => c.country)).toContain('AR');
+    expect(s.devices.find((d) => d.device === 'Android').people).toBe(1);
+    expect(s.placements.find((p) => p.placement === 'app').views).toBe(1);
+    expect(s.ips[0]).toMatchObject({ ip: '181.1.1.1', wa: 1, site: 1 });
+    expect(s.ips[0].users[0]).toMatchObject({ name: 'Ana', email: 'ana@x.com' });
+    expect(s.accounts[0]).toMatchObject({ wa: 1, site: 1, ips: ['181.1.1.1'] });
+    expect(s.perAd[0]).toMatchObject({ id: 'ad-1', name: AD.name, clicks: 2 });
+  });
+
+  it('click log + CSV', () => {
+    expect(s.log).toHaveLength(2);
+    expect(s.log[0]).toMatchObject({ target: 'whatsapp', ip: '181.1.1.1', city: 'Luque', user: { name: 'Ana' }, listing: { id: 'p1', barrio: 'Villa Morra' } });
+    const csv = clickLogCsv(s.log).split('\n');
+    expect(csv[0]).toContain('time_utc,button,source,where,device,ip');
+    expect(csv[1]).toContain('WhatsApp,Website,Phones,Android,181.1.1.1,PY,,Luque,Ana,ana@x.com,+595981000000,p1,Depto en Villa Morra');
+  });
+});
+
+describe('reach + cancel', () => {
+  const areas = [{ city: 'Asunción', barrio: 'Villa Morra', listings: 5 }, { city: 'Asuncion', barrio: '', listings: 2 }, { city: 'Luque', barrio: 'Centro', listings: 3 }, { city: 'Luque', barrio: 'Otro', listings: 9 }];
+  it('counts the listings an ad reaches', () => {
+    expect(reachCount({ target_mode: 'all' }, areas)).toMatchObject({ listings: 19, total: 19 });
+    const r = reachCount({ target_mode: 'areas', target_areas: [{ city: 'Asunción', barrio: '' }, { city: 'Luque', barrio: 'centro' }] }, areas);
+    expect(r).toMatchObject({ listings: 10, total: 19 });
+    expect(r.perArea.map((a) => a.listings)).toEqual([7, 3]);
+    expect(reachCount({ target_mode: 'areas', target_areas: [{ city: 'Encarnación', barrio: '' }] }, areas).listings).toBe(0);
+  });
+  it('a cancelled ad stays cancelled and says so', () => {
+    expect(statusNow({ status: 'cancelled' }).label).toBe('Cancelled');
+    expect(validateAd({ name: 'n', advertiser: 'a', title: 't', link_url: 'https://x.com', placements: ['sidebar'], status: 'cancelled' }).row.status).toBe('cancelled');
+  });
+});
+
+describe('website vs mobile app', () => {
+  it('splits views, clicks, people and accounts by source', async () => {
+    const { sourceSplit, summarizeAdvertiser } = await import('../lib/adsAdmin.js');
+    const U = '11111111-2222-4333-8444-555555555555';
+    const e = (o) => ({ ad_id: 'a', kind: 'view', visitor_hash: 'h', created_at: '2026-12-01T15:00:00Z', ...o });
+    const evs = [e({ placement: 'sidebar' }), e({ placement: 'mobile', visitor_hash: 'h2' }), e({ placement: null, visitor_hash: 'h3' }),
+      e({ placement: 'app', ip: '1.1.1.1', device: 'iPhone' }), e({ placement: 'app', kind: 'click', target: 'whatsapp', ip: '1.1.1.1', device: 'iPhone', user_id: U }),
+      e({ placement: 'mobile', kind: 'click', target: 'site', visitor_hash: 'h2' })];
+    const s = sourceSplit(evs);
+    expect(s.web).toMatchObject({ views: 3, clicks: 1, site: 1, wa: 0, people: 3, sitePeople: 1, signedIn: 0 });
+    expect(s.app).toMatchObject({ views: 1, clicks: 1, wa: 1, people: 2, waPeople: 1, signedIn: 1, ctr: 1 });
+    const sum = summarizeAdvertiser(evs, { since: '2026-12-01', now: Date.parse('2026-12-01T20:00:00Z') });
+    expect(sum.days[0]).toMatchObject({ webViews: 3, appViews: 1, webClicks: 1, appClicks: 1 });
+    expect(sum.log.map((r) => r.source).sort()).toEqual(['app', 'web']);
+  });
+});

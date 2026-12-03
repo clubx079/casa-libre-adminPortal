@@ -146,7 +146,7 @@ export default function AdPage({ params }) {
                   <div className="font-semibold" style={{ color: T.textPrimary }}>Where it shows</div>
                   <ul className="mt-1 space-y-0.5">
                     {(ad.placements || []).map((p) => <li key={p}>• {PLACEMENT_LABEL[p] || p}</li>)}
-                    {(ad.placements || []).includes('mobile') ? <li>• Mobile app — under the photos of each listing</li> : null}
+                    {(ad.placements || []).includes('mobile') ? <li>• Mobile app — under the property details of each listing (same place as phones)</li> : null}
                   </ul>
                   <div className="mt-1.5">{ad.target_mode === 'areas' ? 'Only listings in:' : 'All listings.'}</div>
                   {ad.target_mode === 'areas' ? (

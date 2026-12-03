@@ -8,5 +8,5 @@ export const dynamic = 'force-dynamic';
 export const GET = adsRoute(async ({ country, req }) => {
   const d = Number(new URL(req.url).searchParams.get('days'));
   const days = [7, 30, 90, 0].includes(d) ? d : 30;
-  return { country, days, ...(await adStats(country, days)) };
+  return { ...(await adStats(country, days)), country, range: days };
 });

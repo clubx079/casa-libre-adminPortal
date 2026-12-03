@@ -17,8 +17,8 @@ import { PLACEMENTS, PLACEMENT_LABEL, WEEKDAYS, COUNTRY_TZ, validateAd, formMode
 
 const EMPTY = {
   advertiser: '', name: '', status: 'active', priority: 0,
-  label: 'Publicidad', title: '', body: '', cta_label: 'Ver más', link_url: '', image_url: '', logo_url: '',
-  label_en: '', title_en: '', body_en: '', cta_label_en: '',
+  label: '', title: '', body: '', cta_label: 'Visitar sitio', link_url: '', whatsapp_url: '', image_url: '', logo_url: '',
+  label_en: '', title_en: '', body_en: '', cta_label_en: 'Visit website',
   placements: ['sidebar', 'mobile'], target_mode: 'all', target_areas: [],
   days_mode: 'all', days_of_week: [], hours_mode: 'all', hour_from: 8, hour_to: 20, dates_mode: 'always', starts_on: '', ends_on: '',
 };
@@ -30,7 +30,7 @@ const toForm = (ad) => ({
 });
 const ERR = {
   name: 'Give the ad an internal name.', advertiser: 'Who is the advertiser?', title: 'The ad needs a title.',
-  link_url: 'Link: a page of the site (/casa-limpia) or a full https:// address.', image_url: 'Image: /path or https:// address.', logo_url: 'Logo: /path or https:// address.',
+  link_url: 'Add a website (https://…) and/or a WhatsApp number — the ad needs at least one button.', whatsapp_url: 'WhatsApp: the number (0972 993 999) or a https://wa.me/… link.', image_url: 'Image: /path or https:// address.', logo_url: 'Logo: /path or https:// address.',
   placements: 'Pick at least one place on the page.', target_areas: 'Add at least one neighbourhood (or choose All listings).',
   days_of_week: 'Pick at least one day.', hours: 'Pick a start and an end hour (different).', dates: 'Check the dates (the end can’t be before the start).',
 };
@@ -61,13 +61,13 @@ export default function AdsSettingsPage() {
   const close = () => { setEditing(null); setErrors([]); };
 
   const save = async () => {
-    const local = validateAd(form).errors;
+    const local = validateAd(form, { country }).errors;
     if (local.length) { setErrors(local); show('Check the highlighted fields.', 'error'); return; }
     setBusy(true);
     try {
-      if (editing === 'new') await devCall('/api/ads', 'POST', form);
-      else await devCall(`/api/ads/${editing}`, 'PATCH', form);
-      show(editing === 'new' ? 'Ad created.' : 'Ad saved.');
+      const res = editing === 'new' ? await devCall('/api/ads', 'POST', form) : await devCall(`/api/ads/${editing}`, 'PATCH', form);
+      if (res?.warning === 'wa_needs_032') show('Saved, but the WhatsApp button needs migration 032 on this country’s database first.', 'error');
+      else show(editing === 'new' ? 'Ad created.' : 'Ad saved.');
       close(); reload();
     } catch (e) {
       setErrors(e.data?.errors || []);
@@ -117,7 +117,7 @@ export default function AdsSettingsPage() {
                     <Pill tone={now.tone}>{now.label}</Pill>
                     {ad.priority ? <Pill tone="info">Priority {ad.priority}</Pill> : null}
                   </div>
-                  <div className="text-[12.5px] mt-1" style={{ color: T.textBody }}>“{ad.title}” → <span className="font-mono text-[11.5px]">{ad.link_url}</span></div>
+                  <div className="text-[12.5px] mt-1" style={{ color: T.textBody }}>“{ad.title}”{ad.whatsapp_url ? <> · WhatsApp <span className="font-mono text-[11.5px]">{ad.whatsapp_url.replace(/^https:\/\/(wa\.me\/|api\.whatsapp\.com\/send\?phone=)/, '').split(/[?&]/)[0]}</span></> : null}{ad.link_url ? <> · Site <span className="font-mono text-[11.5px]">{ad.link_url}</span></> : null}</div>
                   <div className="text-[12px] mt-0.5" style={{ color: T.textSecondary }}>Where: {whereText(ad)}</div>
                   <div className="text-[12px]" style={{ color: T.textSecondary }}>When: {whenText(ad)}</div>
                 </div>
@@ -193,27 +193,29 @@ function Editor({ form, setForm, errors, areas, country, busy, isNew, onSave, on
             </div>
           </Box>
 
-          <Box title="2. The ad" sub="What people see. Spanish is shown on the Spanish and Portuguese site; English on the English one (falls back to Spanish).">
+          <Box title="2. The ad" sub="Looks like the partner card on /casa-limpia: logo, name, a short line, text, then a WhatsApp button and a website button. People go straight to the advertiser. Spanish shows on the Spanish and Portuguese site; English on the English one (falls back to Spanish).">
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Small label on top"><input className={inputCls} value={form.label} onChange={set('label')} placeholder="Publicidad · Socio de Casa-Libre" /></Field>
-              <Field label="Button text"><input className={inputCls} value={form.cta_label} onChange={set('cta_label')} placeholder="Ver CasaLimpia" /></Field>
+              <Field label="Name shown"><input className={inputCls} style={errStyle(bad('title'))} value={form.title} onChange={set('title')} maxLength={90} placeholder="CasaLimpia" /><Err k="title" errors={errors} /></Field>
+              <Field label="Short line under the name"><input className={inputCls} value={form.label} onChange={set('label')} maxLength={60} placeholder="Socio fundador · Limpieza" /></Field>
             </div>
-            <Field label="Title"><input className={inputCls} style={errStyle(bad('title'))} value={form.title} onChange={set('title')} maxLength={90} placeholder="¿Te mudás? Dejala impecable" /><Err k="title" errors={errors} /></Field>
-            <Field label="Text"><textarea className={`${inputCls} min-h-[70px]`} value={form.body} onChange={set('body')} maxLength={240} placeholder="Limpieza de departamentos con precio fijo…" /></Field>
-            <Field label="Link" help="A page of our site (/casa-limpia) or a full address (https://…). We add utm_source=casa-libre automatically.">
-              <input className={inputCls} style={errStyle(bad('link_url'))} value={form.link_url} onChange={set('link_url')} placeholder="/casa-limpia" /><Err k="link_url" errors={errors} />
+            <Field label="Text"><textarea className={`${inputCls} min-h-[70px]`} value={form.body} onChange={set('body')} maxLength={240} placeholder="Un solo proveedor para dejar el depto listo entre un inquilino y otro…" /></Field>
+            <Field label="WhatsApp button" help="The advertiser's number (0972 993 999) or their full https://wa.me/…?text=… link with the ready first message. Leave empty for no WhatsApp button.">
+              <input className={inputCls} style={errStyle(bad('whatsapp_url'))} value={form.whatsapp_url} onChange={set('whatsapp_url')} placeholder="https://wa.me/595972993999?text=Hola%20…" /><Err k="whatsapp_url" errors={errors} />
             </Field>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <ImageField label="Photo (left side)" value={form.image_url} onChange={set('image_url')} bad={bad('image_url')} errors={errors} k="image_url" />
-              <ImageField label="Logo (optional)" value={form.logo_url} onChange={set('logo_url')} bad={bad('logo_url')} errors={errors} k="logo_url" />
+            <div className="grid gap-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+              <Field label="Website button: link" help="Their site (https://…). We add utm_source=casa-libre automatically. Leave empty for no website button.">
+                <input className={inputCls} style={errStyle(bad('link_url'))} value={form.link_url} onChange={set('link_url')} placeholder="https://casa-limpia.com.py" /><Err k="link_url" errors={errors} />
+              </Field>
+              <Field label="Website button text"><input className={inputCls} value={form.cta_label} onChange={set('cta_label')} maxLength={30} placeholder="Visitar sitio" /></Field>
             </div>
+            <ImageField label="Logo" value={form.logo_url} onChange={set('logo_url')} bad={bad('logo_url')} errors={errors} k="logo_url" />
             <button type="button" className="text-[12.5px] font-semibold underline" style={{ color: T.textBody }} onClick={() => setShowEn(!showEn)}>{showEn ? 'Hide English text' : '+ English text (optional)'}</button>
             {showEn ? (
               <div className="grid gap-4 sm:grid-cols-2">
-                <Field label="Label (EN)"><input className={inputCls} value={form.label_en} onChange={set('label_en')} placeholder="Sponsored" /></Field>
-                <Field label="Button (EN)"><input className={inputCls} value={form.cta_label_en} onChange={set('cta_label_en')} placeholder="Learn more" /></Field>
-                <Field label="Title (EN)"><input className={inputCls} value={form.title_en} onChange={set('title_en')} /></Field>
+                <Field label="Name shown (EN)"><input className={inputCls} value={form.title_en} onChange={set('title_en')} placeholder={form.title || 'CasaLimpia'} /></Field>
+                <Field label="Short line (EN)"><input className={inputCls} value={form.label_en} onChange={set('label_en')} placeholder="Founding partner · Cleaning" /></Field>
                 <Field label="Text (EN)"><input className={inputCls} value={form.body_en} onChange={set('body_en')} /></Field>
+                <Field label="Website button (EN)"><input className={inputCls} value={form.cta_label_en} onChange={set('cta_label_en')} placeholder="Visit website" /></Field>
               </div>
             ) : null}
           </Box>
@@ -294,9 +296,9 @@ function Editor({ form, setForm, errors, areas, country, busy, isNew, onSave, on
           <div className="text-[11px] font-mono uppercase tracking-label" style={{ color: T.textMuted }}>Preview</div>
           <Preview form={form} country={country} />
           <div className="rounded-[14px] p-4 text-[12.5px] space-y-1" style={{ ...CARD, background: T.bgSurface, color: T.textBody }}>
-            <div><b>Where:</b> {whereText(asRow(form))}</div>
-            <div><b>When:</b> {whenText(asRow(form))}</div>
-            <div><b>Right now:</b> {statusNow(asRow(form), { tz: COUNTRY_TZ[country] || COUNTRY_TZ.py }).label}</div>
+            <div><b>Where:</b> {whereText(asRow(form, country))}</div>
+            <div><b>When:</b> {whenText(asRow(form, country))}</div>
+            <div><b>Right now:</b> {statusNow(asRow(form, country), { tz: COUNTRY_TZ[country] || COUNTRY_TZ.py }).label}</div>
           </div>
         </div>
       </div>
@@ -304,7 +306,7 @@ function Editor({ form, setForm, errors, areas, country, busy, isNew, onSave, on
   );
 }
 
-const asRow = (f) => validateAd(f).row;
+const asRow = (f, country) => validateAd(f, { country }).row;
 
 function ImageField({ label, value, onChange, bad, errors, k }) {
   const [busy, setBusy] = useState(false);
@@ -382,25 +384,48 @@ function AreaPicker({ value, onChange, areas, bad, errors }) {
   );
 }
 
-// Same look as the website's card (buyer components/SponsoredAd.js).
+// Same look as the website's card (buyer components/SponsoredAd.js), in Spanish or English.
 function Preview({ form, country }) {
+  const [lang, setLang] = useState('es');
   const origin = BUYER_ORIGIN[country] || BUYER_ORIGIN.py;
   const abs = (u) => (u && u.startsWith('/') ? `${origin}${u}` : u);
+  const en = lang === 'en';
+  const t = {
+    title: (en && form.title_en) || form.title || 'Name',
+    label: (en && form.label_en) || form.label,
+    body: (en && form.body_en) || form.body,
+    cta: en ? form.cta_label_en || 'Visit website' : form.cta_label || 'Visitar sitio',
+  };
+  const pill = 'flex-1 min-w-[140px] inline-flex items-center justify-center gap-2 rounded-full px-3 py-2.5 text-[13.5px] font-medium';
   return (
-    <div className="rounded-[16px] overflow-hidden flex items-stretch bg-[#fffdf8]" style={{ border: '1.5px solid rgba(17,17,17,.15)' }}>
-      {form.image_url ? (
-        <div className="relative w-[34%] min-w-[104px] max-w-[150px] shrink-0 bg-black/5">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={abs(form.image_url)} alt="" className="absolute inset-0 w-full h-full object-cover" />
+    <div className="space-y-2">
+      <div className="flex gap-1">
+        {['es', 'en'].map((l) => (
+          <button key={l} type="button" onClick={() => setLang(l)} className="px-2.5 py-1 rounded-full text-[11px] font-semibold uppercase"
+            style={lang === l ? { background: '#111', color: '#fff' } : { color: 'rgba(17,17,17,.55)', border: '1px solid rgba(17,17,17,.15)' }}>{l}</button>
+        ))}
+      </div>
+      <div className="rounded-[18px] p-4 bg-[#FAF7F1]" style={{ border: '1.5px solid #111', color: '#111' }}>
+        <div className="flex items-center gap-3">
+          {form.logo_url ? (
+            <div className="w-16 h-[46px] shrink-0 rounded-[12px] bg-white grid place-items-center p-[5px]" style={{ border: '1px solid rgba(17,17,17,.12)' }}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={abs(form.logo_url)} alt="" className="w-full h-full object-contain" />
+            </div>
+          ) : null}
+          <div className="min-w-0 flex-1">
+            <div className="flex items-start justify-between gap-2">
+              <b className="text-[16px] leading-tight">{t.title}</b>
+              <span className="shrink-0 font-mono text-[9.5px] tracking-[.1em] uppercase rounded-full px-2 py-[2px]" style={{ color: 'rgba(17,17,17,.45)', border: '1px solid rgba(17,17,17,.2)' }}>{en ? 'Sponsored' : 'Publicidad'}</span>
+            </div>
+            {t.label ? <div className="font-mono text-[11.5px] uppercase mt-0.5" style={{ color: 'rgba(17,17,17,.55)' }}>{t.label}</div> : null}
+          </div>
         </div>
-      ) : null}
-      <div className="min-w-0 flex-1 px-4 py-3.5">
-        <div className="font-mono text-[9.5px] tracking-[.1em] uppercase" style={{ color: 'rgba(17,17,17,.45)' }}>{form.label || 'Publicidad'}</div>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        {form.logo_url ? <img src={abs(form.logo_url)} alt="" className="h-[18px] w-auto mt-2" /> : <div className="text-[12px] font-semibold mt-1.5" style={{ color: 'rgba(17,17,17,.6)' }}>{form.advertiser || 'Advertiser'}</div>}
-        <div className="text-[14.5px] font-bold leading-snug mt-1.5">{form.title || 'Title'}</div>
-        {form.body ? <p className="text-[12.5px] leading-[1.45] mt-1 mb-2.5" style={{ color: 'rgba(17,17,17,.65)' }}>{form.body}</p> : null}
-        <span className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold rounded-full px-3 py-[5px] mt-1" style={{ border: '1.5px solid #111' }}>{form.cta_label || 'Ver más'} →</span>
+        {t.body ? <p className="mt-3 mb-0 text-[14px] leading-[1.5]" style={{ color: 'rgba(17,17,17,.7)' }}>{t.body}</p> : null}
+        <div className="flex flex-wrap gap-2 mt-3.5">
+          {form.whatsapp_url ? <span className={`${pill} font-semibold`} style={{ background: '#25D366', border: '1px solid #25D366' }}>{en ? 'Chat on WhatsApp' : 'Chatear por WhatsApp'}</span> : null}
+          {form.link_url ? <span className={pill} style={{ border: '1px solid #111' }}>{t.cta}</span> : null}
+        </div>
       </div>
     </div>
   );

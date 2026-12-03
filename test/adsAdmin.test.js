@@ -1,7 +1,7 @@
 // Ads → Settings / Performance helpers (lib/adsAdmin.js) and the copied website rules (lib/adsCore.js).
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
-import { validateAd, cleanAreas, formModes, whereText, whenText, statusNow, summarizeStats, areaOptions } from '../lib/adsAdmin';
+import { validateAd, cleanAreas, formModes, whereText, whenText, statusNow, summarizeStats, areaOptions, waUrl } from '../lib/adsAdmin';
 import { pickAd } from '../lib/adsCore';
 import { pageKeyForPath, canOpenPath } from '../lib/adminPages';
 
@@ -17,6 +17,8 @@ describe('validateAd', () => {
   });
   it('flags missing fields and bad links', () => {
     expect(validateAd({}).errors).toEqual(expect.arrayContaining(['name', 'advertiser', 'title', 'link_url', 'placements']));
+    expect(validateAd({ ...good, link_url: '', whatsapp_url: '0972 993 999' }).errors).toEqual([]);   // WhatsApp-only ad is fine
+    expect(validateAd({ ...good, whatsapp_url: 'https://evil.com/x' }).errors).toContain('whatsapp_url');
     expect(validateAd({ ...good, link_url: 'javascript:alert(1)' }).errors).toContain('link_url');
     expect(validateAd({ ...good, link_url: 'https://casalimpia.com.py/x' }).errors).toEqual([]);
     expect(validateAd({ ...good, image_url: 'ftp://x' }).errors).toContain('image_url');
@@ -42,6 +44,29 @@ describe('validateAd', () => {
   });
   it('cleanAreas de-duplicates ignoring accents and case', () => {
     expect(cleanAreas([{ city: 'Asunción', barrio: 'Villa Morra' }, { city: 'asuncion', barrio: 'VILLA MORRA' }, {}, { city: 'Luque' }])).toEqual([{ city: 'Asunción', barrio: 'Villa Morra' }, { city: 'Luque', barrio: '' }]);
+  });
+});
+
+describe('WhatsApp button', () => {
+  it('number or wa.me link → https://wa.me link; local 0 → country code', () => {
+    expect(waUrl('0972 993 999')).toBe('https://wa.me/595972993999');
+    expect(waUrl('+595 972 993 999')).toBe('https://wa.me/595972993999');
+    expect(waUrl('0712 3456', '591')).toBe('https://wa.me/5917123456');
+    expect(waUrl('wa.me/595972993999?text=Hola')).toBe('https://wa.me/595972993999?text=Hola');
+    const cl = 'https://wa.me/595972993999?text=Hola%20Casa%20Limpia%2C%20los%20encontr%C3%A9%20en%20Casa-Libre%20y%20quiero%20consultar%20por%20una%20limpieza';
+    expect(waUrl(cl)).toBe(cl);
+    expect(waUrl('https://evil.com')).toBe('bad');
+    expect(waUrl('')).toBeNull();
+    expect(validateAd({ ...good, whatsapp_url: '0712 3456' }, { country: 'bo' }).row.whatsapp_url).toBe('https://wa.me/5917123456');
+  });
+  it('clicks are split by button', () => {
+    const s = summarizeStats([
+      { ad_id: 'a', day: '2026-12-03', kind: 'click', target: 'whatsapp', events: 3, visitors: 3 },
+      { ad_id: 'a', day: '2026-12-03', kind: 'click', target: 'site', events: 1, visitors: 1 },
+      { ad_id: 'a', day: '2026-12-03', kind: 'click', target: '', events: 2, visitors: 2 },
+    ], [{ id: 'a', name: 'A', advertiser: 'X', status: 'active' }]);
+    expect(s.totals).toMatchObject({ clicks: 6, waClicks: 3, siteClicks: 1, waPeople: 3, sitePeople: 1 });
+    expect(s.ads[0]).toMatchObject({ waClicks: 3, siteClicks: 1 });
   });
 });
 
@@ -110,7 +135,7 @@ describe('page access', () => {
   it('the copied website rules match the buyer portal file when it is next to this repo', () => {
     const buyer = 'L:/wt-partner-ad/lib/ads/core.js';
     if (!fs.existsSync(buyer)) return;
-    const strip = (s) => s.split('\n').filter((l) => !l.startsWith('// COPY of') && !l.startsWith('// whether an ad is showing')).join('\n');
-    expect(strip(fs.readFileSync('lib/adsCore.js', 'utf8'))).toBe(fs.readFileSync(buyer, 'utf8'));
+    const strip = (s) => s.replace(/\r/g, '').split('\n').filter((l) => !l.startsWith('// COPY of') && !l.startsWith('// whether an ad is showing')).join('\n');
+    expect(strip(fs.readFileSync('lib/adsCore.js', 'utf8'))).toBe(strip(fs.readFileSync(buyer, 'utf8')));
   });
 });

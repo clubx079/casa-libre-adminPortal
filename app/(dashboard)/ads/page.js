@@ -8,7 +8,7 @@ import Link from 'next/link';
 import { T, CARD, PageHeader, Pill, btnPrimary, Banner } from '@/components/automations/ui';
 import { Stat, TableBox, useDevData } from '@/components/developers/ui';
 import { COUNTRY_NAMES } from '@/lib/devpackAdmin';
-import { PLACEMENT_SHORT, COUNTRY_TZ, statusNow, whereText, whenText } from '@/lib/adsAdmin';
+import { PLACEMENT_SHORT, COUNTRY_TZ, statusNow, whereText, whenText, adHref, waHref } from '@/lib/adsAdmin';
 
 const RANGES = [[7, '7 days'], [30, '30 days'], [90, '90 days'], [0, 'All time']];
 const n = (v) => Number(v || 0).toLocaleString('en-US');
@@ -53,17 +53,18 @@ export default function AdsPerformancePage() {
 
       {t ? (
         <>
-          <div className="grid gap-3 grid-cols-2 lg:grid-cols-5">
+          <div className="grid gap-3 grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
             <Stat label="Views" value={n(t.views)} hint="card at least half on screen" />
-            <Stat label="Clicks" value={n(t.clicks)} hint="opened the advertiser's page" />
-            <Stat label="Click rate" value={pct(t.ctr)} hint="clicks ÷ views" />
+            <Stat label="WhatsApp chats opened" value={n(t.waClicks)} hint={`${n(t.waPeople)} people · tapped “Chatear por WhatsApp”`} />
+            <Stat label="Website visits" value={n(t.siteClicks)} hint={`${n(t.sitePeople)} people · sent with UTM tags`} />
+            <Stat label="Click rate" value={pct(t.ctr)} hint={`all clicks (${n(t.clicks)}) ÷ views`} />
             <Stat label="People reached" value={n(t.viewers)} hint="different visitors per day, added up" />
             <Stat label="Ads showing now" value={`${live} / ${list.length}`} hint={`${data.advertisers.length} advertiser${data.advertisers.length === 1 ? '' : 's'}`} />
           </div>
 
           <section className="space-y-2">
             <h2 className="text-[11px] font-mono uppercase tracking-label" style={{ color: T.textMuted }}>Per ad</h2>
-            <TableBox head={['Advertiser / ad', 'Now', 'Views', 'Clicks', 'Click rate', 'People', 'Last view', '']} minWidth={860}
+            <TableBox head={['Advertiser / ad', 'Now', 'Views', 'WhatsApp chats', 'Website visits', 'All clicks', 'Click rate', 'People (views)', 'Last view', '']} minWidth={980}
               empty={data.ads.length ? null : 'No ads yet — create one in Settings.'}>
               {data.ads.map((a) => {
                 const ad = byId.get(a.id);
@@ -73,6 +74,8 @@ export default function AdsPerformancePage() {
                     <td className={td}><div className="font-semibold" style={{ color: T.textPrimary }}>{a.advertiser || '—'}</div><div className="text-[12px]" style={{ color: T.textSecondary }}>{a.name}</div></td>
                     <td className={td}><Pill tone={now.tone}>{now.label}</Pill></td>
                     <td className={`${td} tabular-nums`}>{n(a.views)}</td>
+                    <td className={`${td} tabular-nums`}>{n(a.waClicks)} <span className="text-[11.5px]" style={{ color: T.textMuted }}>· {n(a.waPeople)} ppl</span></td>
+                    <td className={`${td} tabular-nums`}>{n(a.siteClicks)} <span className="text-[11.5px]" style={{ color: T.textMuted }}>· {n(a.sitePeople)} ppl</span></td>
                     <td className={`${td} tabular-nums`}>{n(a.clicks)}</td>
                     <td className={`${td} tabular-nums`}>{a.views ? pct(a.ctr) : '—'}</td>
                     <td className={`${td} tabular-nums`}>{n(a.viewers)}</td>
@@ -82,14 +85,27 @@ export default function AdsPerformancePage() {
                 );
               })}
             </TableBox>
-            {pick && byId.get(pick) ? (
-              <div className="rounded-[14px] p-4 text-[12.5px] space-y-1" style={{ ...CARD, background: T.bgSurface, color: T.textBody }}>
-                <div><b>“{byId.get(pick).title}”</b> → <span className="font-mono">{byId.get(pick).link_url}</span></div>
-                <div><b>Where:</b> {whereText(byId.get(pick))}</div>
-                <div><b>When:</b> {whenText(byId.get(pick))}</div>
-                <Link href="/ads/settings" className="inline-block mt-1 underline font-semibold">Edit in Settings</Link>
-              </div>
-            ) : null}
+            {pick && byId.get(pick) ? (() => {
+              const ad = byId.get(pick);
+              const wa = waHref(ad);
+              return (
+                <div className="rounded-[14px] p-4 text-[12.5px] space-y-1.5" style={{ ...CARD, background: T.bgSurface, color: T.textBody }}>
+                  <div><b>“{ad.title}”</b> · {ad.advertiser}</div>
+                  <div><b>Where:</b> {whereText(ad)}</div>
+                  <div><b>When:</b> {whenText(ad)}</div>
+                  <div className="pt-1"><b>Tracking</b> — every button tap goes through our counter (/api/ads/go), then on to the advertiser:</div>
+                  {wa ? <div className="break-all"><b>WhatsApp:</b> <span className="font-mono text-[11.5px]">{wa}</span></div> : null}
+                  {ad.link_url ? (
+                    <>
+                      <div className="break-all"><b>Website (desktop):</b> <span className="font-mono text-[11.5px]">{adHref(ad, 'sidebar')}</span></div>
+                      <div className="break-all"><b>Website (phones):</b> <span className="font-mono text-[11.5px]">{adHref(ad, 'mobile')}</span></div>
+                      <div style={{ color: T.textSecondary }}>The advertiser sees these visits in their own Google Analytics as source <span className="font-mono">casa-libre</span> / medium <span className="font-mono">property_ad</span>.</div>
+                    </>
+                  ) : null}
+                  <Link href="/ads/settings" className="inline-block mt-1 underline font-semibold">Edit in Settings</Link>
+                </div>
+              );
+            })() : null}
           </section>
 
           <div className="grid gap-5 lg:grid-cols-2">
@@ -127,6 +143,8 @@ export default function AdsPerformancePage() {
                   <tr key={`${a.city}|${a.barrio}`} className="border-t" style={{ borderColor: T.borderLight }}>
                     <td className={td}>{a.barrio || '(no neighbourhood)'}<span style={{ color: T.textMuted }}>{a.city ? ` · ${a.city}` : ''}</span></td>
                     <td className={`${td} tabular-nums`}>{n(a.views)}</td>
+                    <td className={`${td} tabular-nums`}>{n(a.waClicks)} <span className="text-[11.5px]" style={{ color: T.textMuted }}>· {n(a.waPeople)} ppl</span></td>
+                    <td className={`${td} tabular-nums`}>{n(a.siteClicks)} <span className="text-[11.5px]" style={{ color: T.textMuted }}>· {n(a.sitePeople)} ppl</span></td>
                     <td className={`${td} tabular-nums`}>{n(a.clicks)}</td>
                     <td className={`${td} tabular-nums`}>{a.views ? pct(a.ctr) : '—'}</td>
                   </tr>

@@ -196,7 +196,7 @@ function Editor({ form, setForm, errors, areas, country, busy, isNew, onSave, on
           <Box title="2. The ad" sub="Looks like the partner card on /casa-limpia: logo, name, a short line, text, then a green WhatsApp button and a website button. People go straight to the advertiser. Spanish shows on the Spanish and Portuguese site; English on the English one (falls back to Spanish).">
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Name shown"><input className={inputCls} style={errStyle(bad('title'))} value={form.title} onChange={set('title')} maxLength={90} placeholder="CasaLimpia" /><Err k="title" errors={errors} /></Field>
-              <Field label="Short line under the name"><input className={inputCls} value={form.label} onChange={set('label')} maxLength={60} placeholder="Socio fundador · Limpieza" /></Field>
+              <Field label="Short line under the name"><input className={inputCls} value={form.label} onChange={set('label')} maxLength={60} placeholder="Limpieza" /></Field>
             </div>
             <Field label="Text"><textarea className={`${inputCls} min-h-[70px]`} value={form.body} onChange={set('body')} maxLength={240} placeholder="Un solo proveedor para dejar el depto listo entre un inquilino y otro…" /></Field>
             <Field label="WhatsApp button" help="The advertiser's number (0972 993 999) or their full https://wa.me/…?text=… link with the ready first message. Leave empty for no WhatsApp button.">
@@ -213,7 +213,7 @@ function Editor({ form, setForm, errors, areas, country, busy, isNew, onSave, on
             {showEn ? (
               <div className="grid gap-4 sm:grid-cols-2">
                 <Field label="Name shown (EN)"><input className={inputCls} value={form.title_en} onChange={set('title_en')} placeholder={form.title || 'CasaLimpia'} /></Field>
-                <Field label="Short line (EN)"><input className={inputCls} value={form.label_en} onChange={set('label_en')} placeholder="Founding partner · Cleaning" /></Field>
+                <Field label="Short line (EN)"><input className={inputCls} value={form.label_en} onChange={set('label_en')} placeholder="Cleaning" /></Field>
                 <Field label="Text (EN)"><input className={inputCls} value={form.body_en} onChange={set('body_en')} /></Field>
                 <Field label="Website button (EN)"><input className={inputCls} value={form.cta_label_en} onChange={set('cta_label_en')} placeholder="Visit website" /></Field>
               </div>

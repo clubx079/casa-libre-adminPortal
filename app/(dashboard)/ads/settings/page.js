@@ -10,10 +10,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { T, CARD, PageHeader, Pill, inputCls, btnPrimary, btnSecondary, Banner } from '@/components/automations/ui';
 import { useDialog } from '@/components/Dialog';
-import { useToast, Toast, Field, useDevData, devCall } from '@/components/developers/ui';
-import { COUNTRY_NAMES } from '@/lib/devpackAdmin';
+import { useToast, Toast, Field, useAdsData, adsCall } from '@/components/ads/ui';
 import { BUYER_ORIGIN } from '@/lib/buyerSite';
-import { PLACEMENTS, PLACEMENT_LABEL, WEEKDAYS, COUNTRY_TZ, validateAd, formModes, whereText, whenText, statusNow } from '@/lib/adsAdmin';
+import { COUNTRY_NAMES, PLACEMENTS, PLACEMENT_LABEL, WEEKDAYS, COUNTRY_TZ, validateAd, formModes, whereText, whenText, statusNow } from '@/lib/adsAdmin';
 
 const EMPTY = {
   advertiser: '', name: '', status: 'active', priority: 0,
@@ -38,7 +37,9 @@ const HOURS = Array.from({ length: 25 }, (_, h) => h);
 const hh = (h) => `${String(h).padStart(2, '0')}:00`;
 
 export default function AdsSettingsPage() {
-  const { data, error, loading, reload } = useDevData('/api/ads');
+  const { data, error, loading, reload } = useAdsData('/api/ads');
+  const stats = useAdsData('/api/ads/stats?days=30');   // last 30 days per ad, shown on each row
+  const statById = new Map((stats.data?.ads || []).map((a) => [a.id, a]));
   const [editing, setEditing] = useState(null);       // null | 'new' | ad id
   const [form, setForm] = useState(EMPTY);
   const [errors, setErrors] = useState([]);
@@ -65,10 +66,10 @@ export default function AdsSettingsPage() {
     if (local.length) { setErrors(local); show('Check the highlighted fields.', 'error'); return; }
     setBusy(true);
     try {
-      const res = editing === 'new' ? await devCall('/api/ads', 'POST', form) : await devCall(`/api/ads/${editing}`, 'PATCH', form);
+      const res = editing === 'new' ? await adsCall('/api/ads', 'POST', form) : await adsCall(`/api/ads/${editing}`, 'PATCH', form);
       if (res?.warning === 'wa_needs_032') show('Saved, but the WhatsApp button needs migration 032 on this country’s database first.', 'error');
       else show(editing === 'new' ? 'Ad created.' : 'Ad saved.');
-      close(); reload();
+      close(); reload(); stats.reload();
     } catch (e) {
       setErrors(e.data?.errors || []);
       show(e.data?.errors?.length ? 'Check the highlighted fields.' : `Could not save: ${e.message}`, 'error');
@@ -77,11 +78,11 @@ export default function AdsSettingsPage() {
 
   const toggle = async (ad) => {
     const next = ad.status === 'active' ? 'paused' : 'active';
-    try { await devCall(`/api/ads/${ad.id}`, 'PATCH', { status: next }); show(next === 'active' ? 'Ad is on.' : 'Ad paused.'); reload(); } catch (e) { show(`Failed: ${e.message}`, 'error'); }
+    try { await adsCall(`/api/ads/${ad.id}`, 'PATCH', { status: next }); show(next === 'active' ? 'Ad is on.' : 'Ad paused.'); reload(); } catch (e) { show(`Failed: ${e.message}`, 'error'); }
   };
   const del = async (ad) => {
     if (!(await confirm({ title: `Delete “${ad.name}”?`, message: 'It disappears from the website and its views and clicks are deleted too. To stop it for now, use Pause instead.', confirmLabel: 'Delete', tone: 'danger' }))) return;
-    try { await devCall(`/api/ads/${ad.id}`, 'DELETE'); show('Ad deleted.'); if (editing === ad.id) close(); reload(); } catch (e) { show(`Failed: ${e.message}`, 'error'); }
+    try { await adsCall(`/api/ads/${ad.id}`, 'DELETE'); show('Ad deleted.'); if (editing === ad.id) close(); reload(); } catch (e) { show(`Failed: ${e.message}`, 'error'); }
   };
 
   return (
@@ -120,6 +121,12 @@ export default function AdsSettingsPage() {
                   <div className="text-[12.5px] mt-1" style={{ color: T.textBody }}>“{ad.title}”{ad.whatsapp_url ? <> · WhatsApp <span className="font-mono text-[11.5px]">{ad.whatsapp_url.replace(/^https:\/\/(wa\.me\/|api\.whatsapp\.com\/send\?phone=)/, '').split(/[?&]/)[0]}</span></> : null}{ad.link_url ? <> · Site <span className="font-mono text-[11.5px]">{ad.link_url}</span></> : null}</div>
                   <div className="text-[12px] mt-0.5" style={{ color: T.textSecondary }}>Where: {whereText(ad)}</div>
                   <div className="text-[12px]" style={{ color: T.textSecondary }}>When: {whenText(ad)}</div>
+                  {statById.get(ad.id) ? (() => { const st = statById.get(ad.id); return (
+                    <div className="text-[12px] mt-1 tabular-nums" style={{ color: T.textBody }}>
+                      <b>Last 30 days:</b> {st.views.toLocaleString('en-US')} views · {st.waClicks.toLocaleString('en-US')} WhatsApp chats · {st.siteClicks.toLocaleString('en-US')} website visits · {st.views ? `${((st.clicks / st.views) * 100).toFixed(1)}%` : '—'} click rate{' '}
+                      <Link href="/ads" className="underline" style={{ color: T.textSecondary }}>details</Link>
+                    </div>
+                  ); })() : null}
                 </div>
                 <div className="flex flex-wrap gap-2 shrink-0">
                   <button type="button" className={btnSecondary} style={{ borderColor: T.borderLight }} onClick={() => open(ad)}>Edit</button>

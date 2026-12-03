@@ -6,9 +6,8 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { T, CARD, PageHeader, Pill, btnPrimary, Banner } from '@/components/automations/ui';
-import { Stat, TableBox, useDevData } from '@/components/developers/ui';
-import { COUNTRY_NAMES } from '@/lib/devpackAdmin';
-import { PLACEMENT_SHORT, COUNTRY_TZ, statusNow, whereText, whenText, adHref, waHref } from '@/lib/adsAdmin';
+import { Stat, TableBox, useAdsData } from '@/components/ads/ui';
+import { COUNTRY_NAMES, PLACEMENT_SHORT, COUNTRY_TZ, statusNow, whereText, whenText, adHref, waHref } from '@/lib/adsAdmin';
 
 const RANGES = [[7, '7 days'], [30, '30 days'], [90, '90 days'], [0, 'All time']];
 const n = (v) => Number(v || 0).toLocaleString('en-US');
@@ -18,7 +17,7 @@ const td = 'px-4 py-2.5 text-[13px] whitespace-nowrap';
 export default function AdsPerformancePage() {
   const [days, setDays] = useState(30);
   const [pick, setPick] = useState('');
-  const { data, error, loading } = useDevData(`/api/ads/stats?days=${days}`);
+  const { data, error, loading } = useAdsData(`/api/ads/stats?days=${days}`);
   const country = data?.country || 'py';
   const tz = COUNTRY_TZ[country] || COUNTRY_TZ.py;
   const list = data?.list || [];

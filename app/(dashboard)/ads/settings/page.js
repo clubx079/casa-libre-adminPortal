@@ -193,7 +193,7 @@ function Editor({ form, setForm, errors, areas, country, busy, isNew, onSave, on
             </div>
           </Box>
 
-          <Box title="2. The ad" sub="Looks like the partner card on /casa-limpia: logo, name, a short line, text, then a WhatsApp button and a website button. People go straight to the advertiser. Spanish shows on the Spanish and Portuguese site; English on the English one (falls back to Spanish).">
+          <Box title="2. The ad" sub="Looks like the partner card on /casa-limpia: logo, name, a short line, text, then a green WhatsApp button and a website button. People go straight to the advertiser. Spanish shows on the Spanish and Portuguese site; English on the English one (falls back to Spanish).">
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Name shown"><input className={inputCls} style={errStyle(bad('title'))} value={form.title} onChange={set('title')} maxLength={90} placeholder="CasaLimpia" /><Err k="title" errors={errors} /></Field>
               <Field label="Short line under the name"><input className={inputCls} value={form.label} onChange={set('label')} maxLength={60} placeholder="Socio fundador · Limpieza" /></Field>
@@ -396,7 +396,7 @@ function Preview({ form, country }) {
     body: (en && form.body_en) || form.body,
     cta: en ? form.cta_label_en || 'Visit website' : form.cta_label || 'Visitar sitio',
   };
-  const pill = 'flex-1 min-w-[140px] inline-flex items-center justify-center gap-2 rounded-full px-3 py-2.5 text-[13.5px] font-medium';
+  const pill = 'flex-1 min-w-0 inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-full px-3 py-2.5 text-[14px] font-medium';
   return (
     <div className="space-y-2">
       <div className="flex gap-1">
@@ -422,9 +422,9 @@ function Preview({ form, country }) {
           </div>
         </div>
         {t.body ? <p className="mt-3 mb-0 text-[14px] leading-[1.5]" style={{ color: 'rgba(17,17,17,.7)' }}>{t.body}</p> : null}
-        <div className="flex flex-wrap gap-2 mt-3.5">
-          {form.whatsapp_url ? <span className={`${pill} font-semibold`} style={{ background: '#25D366', border: '1px solid #25D366' }}>{en ? 'Chat on WhatsApp' : 'Chatear por WhatsApp'}</span> : null}
-          {form.link_url ? <span className={pill} style={{ border: '1px solid #111' }}>{t.cta}</span> : null}
+        <div className="flex gap-2 mt-3.5">
+          {form.whatsapp_url ? <span className={`${pill} font-semibold text-white`} style={{ background: '#25D366', border: '1.5px solid #111' }}>WhatsApp</span> : null}
+          {form.link_url ? <span className={`${pill} bg-white`} style={{ border: '1.5px solid #111' }}>{t.cta}</span> : null}
         </div>
       </div>
     </div>

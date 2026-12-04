@@ -208,10 +208,11 @@ export default async function NotificationsPage({ searchParams }) {
                   sub={on ? `${pct(d.totals.opened, d.totals.trackedSent)} of ${fmt(d.totals.trackedSent)} sent since taps are counted` : 'Not counted yet: needs the app update'} />
               </div>
             </Card>
-            <Card title="Phones that can get notifications" sub="Right now. A phone is added only after the person taps Allow in the app.">
+            <Card title="Phones that can get notifications" sub="Right now. Signed in or not: a phone is added once it allows notifications (iPhones quietly at first open).">
               <div className="p-5 grid grid-cols-2 sm:grid-cols-4 gap-4">
                 <Metric label="Phones registered" value={d.phones.registered} sub={`${fmt(d.phones.ios)} iPhone · ${fmt(d.phones.android)} Android`} />
-                <Metric label="People" value={d.phones.people} />
+                <Metric label="People with an account" value={d.phones.people} />
+                <Metric label="Guest phones (no account)" value={d.phones.guests ?? 0} />
                 <Metric label="Never got one" value={d.phones.neverNotified} sub="registered, nothing sent yet" />
                 <Metric label="Switched off in the app" value={offTotal}
                   sub={Object.entries(d.phones.off).map(([c, n]) => `${CHANNEL_LABELS[c]} ${n}`).join(' · ')} />

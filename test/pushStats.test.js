@@ -49,7 +49,7 @@ describe('summarizePush', () => {
   it('lists every known kind (not test) with its counts', () => {
     const { kinds } = summarizePush(rows, { days: 30, now: NOW });
     const by = Object.fromEntries(kinds.map((k) => [k.kind, k]));
-    expect(Object.keys(by).sort()).toEqual(['contact', 'drafts', 'promo', 'share_feature', 'views']);
+    expect(Object.keys(by).sort()).toEqual(['buyer_comeback', 'buyer_home_of_day', 'buyer_market_fact', 'buyer_new_in_area', 'buyer_price_drop', 'buyer_saved_gone', 'buyer_similar', 'contact', 'drafts', 'promo', 'share_feature', 'views']);
     expect(by.contact).toMatchObject({ sent: 2, people: 1, android: 2, ios: 0, last: ago(1) });
     expect(by.views).toMatchObject({ sent: 0, failed: 1 });
     expect(by.drafts.sent).toBe(0);   // 45 days ago, outside 30
@@ -95,5 +95,20 @@ describe('summarizePush', () => {
     expect(tokenHash('a')).toBe('e40c292c');
     expect(tokenHash('')).toBe(null);
     expect(matchOpens([], [{ token_hash: 'x', kind: 'contact', at: ago(1) }]).size).toBe(0);
+  });
+});
+
+describe('summarizePush — guest phones (no account)', () => {
+  it('counts guest phones apart and each guest phone as one person reached', () => {
+    const now = new Date('2026-12-07T15:00:00Z');
+    const at = new Date(now.getTime() - 3600e3).toISOString();
+    const d = summarizePush({
+      tokens: [{ user_id: null, token: 'g1', platform: 'ios', enabled: true }, { user_id: null, token: 'g2', platform: 'android', enabled: true }, { user_id: 'u1', token: 'a1', platform: 'android', enabled: true }],
+      logs: [{ user_id: null, token: 'g1', kind: 'buyer_home_of_day', status: 'ok', created_at: at }, { user_id: null, token: 'g2', kind: 'buyer_home_of_day', status: 'ok', created_at: at }],
+      prefs: [],
+    }, { days: 7, now: now.getTime() });
+    expect(d.phones.guests).toBe(2);
+    expect(d.phones.people).toBe(1);
+    expect(d.totals.people).toBe(2);
   });
 });

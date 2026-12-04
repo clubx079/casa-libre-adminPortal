@@ -213,6 +213,8 @@ export default async function NotificationsPage({ searchParams }) {
                 <Metric label="Phones registered" value={d.phones.registered} sub={`${fmt(d.phones.ios)} iPhone · ${fmt(d.phones.android)} Android`} />
                 <Metric label="People with an account" value={d.phones.people} />
                 <Metric label="Guest phones (no account)" value={d.phones.guests ?? 0} />
+                <Metric label="Guest → account" value={d.phones.fromGuest ?? 0}
+                  sub={`allowed as a guest, then signed in · ${fmt(d.phones.fromGuestNewAccounts ?? 0)} created a new account`} />
                 <Metric label="Never got one" value={d.phones.neverNotified} sub="registered, nothing sent yet" />
                 <Metric label="Switched off in the app" value={offTotal}
                   sub={Object.entries(d.phones.off).map(([c, n]) => `${CHANNEL_LABELS[c]} ${n}`).join(' · ')} />

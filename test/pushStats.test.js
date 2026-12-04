@@ -112,3 +112,22 @@ describe('summarizePush — guest phones (no account)', () => {
     expect(d.totals.people).toBe(2);
   });
 });
+
+describe('summarizePush — guest phone that later got an account', () => {
+  it('counts guest → account, and how many of those created a NEW account', () => {
+    const now = Date.parse('2026-12-07T15:00:00Z');
+    const d = summarizePush({
+      tokens: [
+        { user_id: 'u1', token: 'a', platform: 'ios', enabled: true, guest_at: '2026-12-01T10:00:00Z', linked_at: '2026-12-03T10:00:00Z' },
+        { user_id: 'u2', token: 'b', platform: 'android', enabled: true, guest_at: '2026-12-01T10:00:00Z', linked_at: '2026-12-02T10:00:00Z' },
+        { user_id: 'u3', token: 'c', platform: 'android', enabled: true },
+        { user_id: null, token: 'd', platform: 'android', enabled: true, guest_at: '2026-12-05T10:00:00Z' },
+      ],
+      users: [{ id: 'u1', created_at: '2026-12-03T09:59:00Z' }, { id: 'u2', created_at: '2025-05-01T00:00:00Z' }, { id: 'u3', created_at: '2025-01-01T00:00:00Z' }],
+      logs: [], prefs: [],
+    }, { days: 7, now });
+    expect(d.phones.fromGuest).toBe(2);
+    expect(d.phones.fromGuestNewAccounts).toBe(1);
+    expect(d.phones.guests).toBe(1);
+  });
+});

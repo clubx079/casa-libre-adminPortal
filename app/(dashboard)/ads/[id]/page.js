@@ -124,7 +124,7 @@ export default function AdPage({ params }) {
                 <Banner tone="warning"><b>Visitor details are off.</b> Run <span className="font-mono">migrations/033_ad_visitors.sql</span> (buyer portal repo) on this country&apos;s database to record each visitor&apos;s IP, location, device and account.</Banner>
               ) : null}
               {report.data?.capped ? <Banner tone="warning">Very busy period — only the newest 200,000 events are counted. Pick a shorter range.</Banner> : null}
-              {source !== 'all' && report.data?.totals ? <Banner tone="info">Showing <b>{source === 'app' ? 'mobile app' : 'website'}</b> traffic only. <button type="button" className="underline" onClick={() => setSource('all')}>Show all traffic</button></Banner> : null}
+              {source !== 'all' && report.data?.totals ? <Banner tone="info">Showing <b>{source === 'app' ? 'mobile app' : source === 'email' ? 'email campaign' : 'website'}</b> traffic only. <button type="button" className="underline" onClick={() => setSource('all')}>Show all traffic</button></Banner> : null}
               {report.loading && !report.data ? <div className="text-[13px]" style={{ color: T.textMuted }}>Loading analytics…</div> : null}
               {report.data?.totals ? <AdAnalytics data={report.data} fileName={`${advertiserSlug(ad.advertiser)}${source === 'all' ? '' : `-${source}`}`} source={source} onSource={setSource} /> : null}
             </div>

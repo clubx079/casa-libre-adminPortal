@@ -14,8 +14,8 @@ import { COUNTRY_NAMES, COUNTRY_LABEL, COUNTRY_TZ, PLACEMENT_SHORT, SOURCES, sta
 import { listingUrl } from '@/lib/buyerSite';
 
 export const RANGES = [[7, '7 days'], [30, '30 days'], [90, '90 days'], [0, 'All time']];
-export const SOURCE_OPTIONS = [['all', 'All traffic'], ['web', 'Website'], ['app', 'Mobile app']];
-const SRC_COLOR = { web: '#2A78D6', app: '#111111' };
+export const SOURCE_OPTIONS = [['all', 'All traffic'], ['web', 'Website'], ['app', 'Mobile app'], ['email', 'Email campaign']];
+const SRC_COLOR = { web: '#2A78D6', app: '#111111', email: '#B4690E' };
 const SERIES_SPLIT = [{ key: 'webViews', label: 'Website views', color: SRC_COLOR.web }, { key: 'appViews', label: 'Mobile app views', color: SRC_COLOR.app }];
 const SERIES_SPLIT_CLICKS = [{ key: 'webClicks', label: 'Website clicks', color: SRC_COLOR.web }, { key: 'appClicks', label: 'Mobile app clicks', color: SRC_COLOR.app }];
 const n = (v) => Number(v || 0).toLocaleString('en-US');
@@ -118,6 +118,33 @@ function SourceCompare({ sources, source, onSource }) {
   );
 }
 
+// Clicks on the advertiser's link inside our email campaigns (buyer /e/<campaign>/<link>). Emails
+// have no ad "views", so this is clicks only and is kept out of the website/app comparison.
+function EmailClicks({ sources, source, onSource }) {
+  const o = sources?.email;
+  if (!o || !o.clicks) return null;
+  const on = source === 'email';
+  return (
+    <section className="bg-white p-4" style={{ border: `1.5px solid ${on ? SRC_COLOR.email : T.borderLight}`, borderRadius: 14 }}>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h3 className="inline-flex items-center gap-2 text-[13.5px] font-semibold" style={{ color: T.textPrimary }}><span className="w-[10px] h-[10px] rounded-[3px]" style={{ background: SRC_COLOR.email }} />Email campaign</h3>
+          <p className="text-[11.5px] mt-0.5" style={{ color: T.textMuted }}>People who clicked this advertiser&apos;s link in a Casa-Libre email and went to their website.</p>
+        </div>
+        <button type="button" onClick={() => onSource(on ? 'all' : 'email')} className="text-[11.5px] underline" style={{ color: T.textSecondary }}>{on ? 'showing only this ✓' : 'show only this'}</button>
+      </div>
+      <div className="grid grid-cols-3 gap-3 mt-3">
+        {[['Website visits', o.site], ['People', o.sitePeople], ['Signed-in', o.signedIn]].map(([l, v]) => (
+          <div key={l}>
+            <div className="text-[10px] font-mono uppercase tracking-label" style={{ color: T.textMuted }}>{l}</div>
+            <div className="text-[17px] font-bold tabular-nums" style={{ color: T.textPrimary }}>{n(v)}</div>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 const Btn = ({ target }) => (target === 'whatsapp'
   ? <Pill tone="success">WhatsApp</Pill>
   : target === 'site' ? <Pill tone="info">Website</Pill> : <Pill tone="neutral">Click</Pill>);
@@ -166,6 +193,7 @@ export default function AdAnalytics({ data, fileName = 'ad', showAds = false, so
       </div>
 
       <SourceCompare sources={data.sources} source={source} onSource={onSource} />
+      <EmailClicks sources={data.sources} source={source} onSource={onSource} />
 
       <ChartCard
         title="Every day"
@@ -173,7 +201,7 @@ export default function AdAnalytics({ data, fileName = 'ad', showAds = false, so
         right={<div className="flex flex-wrap items-center gap-3"><Legend items={DAY_SERIES[dayMetric]} /><Toggle value={dayMetric} onChange={setDayMetric} options={[['clicks', 'Clicks'], ['views', 'Views'], ['split', 'Web vs app'], ['splitClicks', 'Clicks web vs app']]} /></div>}
       >
         <StackBars rows={data.days} series={DAY_SERIES[dayMetric]} height={220} tickEvery={tickEvery} xLabel={(r) => shortDay(r.day)}
-          tip={(r) => (<><b>{shortDay(r.day)}</b><div>Views: {n(r.views)} <span style={{ color: T.textMuted }}>(web {n(r.webViews)} · app {n(r.appViews)})</span></div><div style={{ color: COLORS.wa }}>WhatsApp: {n(r.wa)}</div><div style={{ color: COLORS.site }}>Website visits: {n(r.site)}</div><div>Clicks: web {n(r.webClicks)} · app {n(r.appClicks)}</div><div>Click rate: {r.views ? pct((r.wa + r.site) / r.views) : '—'}</div></>)} />
+          tip={(r) => (<><b>{shortDay(r.day)}</b><div>Views: {n(r.views)} <span style={{ color: T.textMuted }}>(web {n(r.webViews)} · app {n(r.appViews)})</span></div><div style={{ color: COLORS.wa }}>WhatsApp: {n(r.wa)}</div><div style={{ color: COLORS.site }}>Website visits: {n(r.site)}</div><div>Clicks: web {n(r.webClicks)} · app {n(r.appClicks)}{r.emailClicks ? ` · email ${n(r.emailClicks)}` : ''}</div><div>Click rate: {r.views ? pct((r.wa + r.site) / r.views) : '—'}</div></>)} />
       </ChartCard>
 
       <ChartCard title="When visitors come" sub={`Weekday × hour, ${local} time — hover a square`}

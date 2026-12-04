@@ -273,3 +273,21 @@ describe('ads analytics leave out Pakistan (our team)', () => {
     expect(src).toMatch(/events = events\.filter\(keepEvent\);/);
   });
 });
+
+// Email campaign clicks on an advertiser's link (buyer /e/…, placement 'email').
+import { sourceOf as srcOf, sourceSplit as split, SOURCES as SRCS } from '../lib/adsAdmin.js';
+describe('ads: email campaign source', () => {
+  it('placement email is its own source, clicks only', () => {
+    expect(srcOf({ placement: 'email' })).toBe('email');
+    expect(srcOf({ placement: 'app' })).toBe('app');
+    expect(srcOf({ placement: 'mobile' })).toBe('web');
+    expect(SRCS.email).toBe('Email campaign');
+    const s = split([
+      { kind: 'view', placement: 'mobile', ip: '1' },
+      { kind: 'click', target: 'site', placement: 'email', ip: '2' },
+      { kind: 'click', target: 'site', placement: 'email', ip: '2' },
+    ]);
+    expect(s.email).toMatchObject({ clicks: 2, site: 2, sitePeople: 1, views: 0 });
+    expect(s.web).toMatchObject({ views: 1, clicks: 0 });
+  });
+});

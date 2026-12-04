@@ -238,3 +238,38 @@ describe('website vs mobile app', () => {
     expect(sum.log.map((r) => r.source).sort()).toEqual(['app', 'web']);
   });
 });
+
+// Owner rule 2026-12-04: our own team's visits (Pakistan) never count in ad analytics.
+import { keepEvent, dailyRows } from '../lib/adsAdmin.js';
+describe('ads analytics leave out Pakistan (our team)', () => {
+  const ev = (o) => ({ ad_id: 'a1', kind: 'view', placement: 'mobile', city: 'Luque', barrio: '', target: null, visitor_hash: 'h1', created_at: '2026-12-04T15:00:00Z', ...o });
+  it('keepEvent drops PK only (unknown country stays)', () => {
+    expect(keepEvent(ev({ visitor_country: 'PK' }))).toBe(false);
+    expect(keepEvent(ev({ visitor_country: 'pk' }))).toBe(false);
+    expect(keepEvent(ev({ visitor_country: 'PY' }))).toBe(true);
+    expect(keepEvent(ev({ visitor_country: null }))).toBe(true);
+    expect(keepEvent(ev({}))).toBe(true);
+  });
+  it('dailyRows matches the ad_stats_daily view shape and counts', () => {
+    const rows = dailyRows([
+      ev({}), ev({ visitor_hash: 'h2' }), ev({}),
+      ev({ kind: 'click', target: 'whatsapp' }),
+      ev({ created_at: '2026-12-03T10:00:00Z' }),
+    ]);
+    const today = rows.find((r) => r.day === '2026-12-04' && r.kind === 'view');
+    expect(today).toEqual({ ad_id: 'a1', day: '2026-12-04', kind: 'view', placement: 'mobile', city: 'Luque', barrio: '', target: '', events: 3, visitors: 2 });
+    expect(rows.find((r) => r.kind === 'click')).toMatchObject({ target: 'whatsapp', events: 1, visitors: 1 });
+    expect(rows).toHaveLength(3);
+  });
+  it('end to end: PK views do not reach the Performance totals', () => {
+    const events = [ev({ visitor_country: 'PY' }), ev({ visitor_country: 'PK', visitor_hash: 'us' }), ev({ kind: 'click', target: 'site', visitor_country: 'PK', visitor_hash: 'us' })];
+    const s = summarizeStats(dailyRows(events.filter(keepEvent)), [{ id: 'a1', name: 'CL', advertiser: 'CasaLimpia', status: 'active' }]);
+    expect(s.totals.views).toBe(1);
+    expect(s.totals.clicks).toBe(0);
+  });
+  it('both data reads apply the filter', () => {
+    const src = fs.readFileSync(new URL('../lib/adsData.js', import.meta.url), 'utf8');
+    expect(src).toMatch(/dailyRows\(events\.filter\(keepEvent\)\)/);
+    expect(src).toMatch(/events = events\.filter\(keepEvent\);/);
+  });
+});

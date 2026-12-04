@@ -1,13 +1,18 @@
 // App notifications: every push notification the website sent to the mobile app in the active
 // country — how many, which kinds (what triggers each and how often), who got them on which
 // phone (iPhone / Android), which were opened (tapped), and the full list with each message in
-// English (button for the original). Read-only. Data: lib/pushData.js → lib/pushStats.js.
+// English (button for the original). Data: lib/pushData.js → lib/pushStats.js.
+// Tabs: Overview (this) · Send (write a notification, send now / schedule / test —
+// components/push/PushSend.js) · Settings (every automatic notification: on/off, texts, hours,
+// limits — components/push/PushSettings.js). Both need migration 035.
 import Link from 'next/link';
 import { activeCountry } from '@/lib/adminCountry';
 import { pushFor } from '@/lib/pushData';
 import { PUSH_RANGES, CHANNEL_LABELS } from '@/lib/pushStats';
 import { Card, CardNote } from '@/components/AdminCard';
 import PushMessage from '@/components/PushMessage';
+import PushSend from '@/components/push/PushSend';
+import PushSettings from '@/components/push/PushSettings';
 
 export const dynamic = 'force-dynamic';
 
@@ -166,8 +171,35 @@ function Log({ rows, total, cc }) {
   );
 }
 
+const TABS = [['overview', 'Overview'], ['send', 'Send a notification'], ['settings', 'Settings']];
+function Tabs({ tab }) {
+  return (
+    <nav aria-label="Notifications sections" className="flex gap-1 border-b border-ink/10">
+      {TABS.map(([k, l]) => (
+        <Link key={k} href={k === 'overview' ? '/notifications' : `/notifications?tab=${k}`} aria-current={k === tab ? 'page' : undefined}
+          className={`px-4 py-2.5 -mb-px text-[13.5px] font-semibold border-b-2 ${k === tab ? 'border-ink text-ink' : 'border-transparent text-ink/50 hover:text-ink'}`}>
+          {l}
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
 export default async function NotificationsPage({ searchParams }) {
   const cc = activeCountry();
+  const tab = ['send', 'settings'].includes(searchParams?.tab) ? searchParams.tab : 'overview';
+  if (tab !== 'overview') {
+    return (
+      <div className="max-w-[1320px] space-y-6">
+        <header>
+          <h1 className="text-[28px] font-bold tracking-head text-ink">Notifications</h1>
+          <p className="text-[13.5px] text-ink/55 mt-0.5">{tab === 'send' ? `Write a notification and send it to the Casa-Libre app in ${NAMES[cc] || cc.toUpperCase()}: now, later, or a test to your own phone first.` : `Every automatic notification in ${NAMES[cc] || cc.toUpperCase()}: switch it on or off, change its text, hours and how often.`}</p>
+        </header>
+        <Tabs tab={tab} />
+        {tab === 'send' ? <PushSend /> : <PushSettings />}
+      </div>
+    );
+  }
   const raw = Number(searchParams?.days);
   const range = PUSH_RANGES.includes(raw) && searchParams?.days != null ? raw : 30;
   let d = null; let err = null;
@@ -192,6 +224,7 @@ export default async function NotificationsPage({ searchParams }) {
           ))}
         </nav>
       </header>
+      <Tabs tab="overview" />
 
       {err ? <p className="rounded-[14px] px-4 py-3 text-[13px]" style={{ background: '#FBEDE9', color: '#8A2B16' }}>Couldn&apos;t load the notifications: {err}</p> : null}
 

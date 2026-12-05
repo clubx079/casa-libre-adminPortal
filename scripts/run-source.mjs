@@ -1,11 +1,11 @@
 // Run the REAL scrape pipeline for one source against one country's DB, locally.
-// Full pipeline: fetch → class filter → AI type → dedupe/validate → Vision screen
-// → LaMa watermark clean → Casa Libre logo stamp → B2 mirror → insert.
+// Full pipeline: fetch → class filter → free type rules → dedupe/validate → free image
+// checks (URL pattern, tiny files) → Casa Libre logo stamp → B2 → insert. No paid API.
 //
 //   node --loader ./scripts/_run-loader.mjs scripts/run-source.mjs \
 //        --source remax_uy --country uy --limit 500 --class buildings
 //
-// Env comes from .env.local (control DB + per-country DB + Vision/LaMa/B2/Groq).
+// Env comes from .env.local (control DB + per-country DB + B2).
 import { readFileSync } from 'node:fs';
 
 for (const line of readFileSync(new URL('../.env.local', import.meta.url), 'utf8').split(/\r?\n/)) {

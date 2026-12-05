@@ -79,3 +79,24 @@ describe('every phone and its notification status now (owner 2026-12-06)', () =>
     expect(n.when).toBe('2026-12-11T10:00:00.000Z');
   });
 });
+
+describe('iPhone quiet notifications (owner 2026-12-06)', () => {
+  const NOW2 = Date.parse('2026-12-10T12:00:00Z');
+  const tok = { id: 'q1', install_id: 'q', platform: 'ios', enabled: true, created_at: '2026-12-09T10:00:00Z', last_seen_at: '2026-12-09T10:00:00Z' };
+  it('quiet_on → ON — quiet, counted in ON, card asks for full alerts', () => {
+    const d = buildPhones({ tokens: [tok], events: [{ id: 1, install_id: 'q', outcome: 'quiet_on', plan: 'quiet', created_at: '2026-12-09T10:00:00Z', platform: 'ios' }], now: NOW2 });
+    expect(d.phones[0].status).toBe('on_quiet');
+    expect(d.totals.on).toBe(1);
+    expect(d.totals.onQuiet).toBe(1);
+    expect(d.phones[0].next.kind).toMatch(/full alerts/);
+  });
+  it('then full alerts → plain ON', () => {
+    const d = buildPhones({ tokens: [tok], events: [
+      { id: 1, install_id: 'q', outcome: 'quiet_on', plan: 'quiet', created_at: '2026-12-09T10:00:00Z', platform: 'ios' },
+      { id: 2, install_id: 'q', outcome: 'allowed', moment: 'save', plan: 'quiet', created_at: '2026-12-09T11:00:00Z', platform: 'ios' },
+    ], now: NOW2 });
+    expect(d.phones[0].status).toBe('on');
+    expect(d.totals.onQuiet).toBe(0);
+    expect(d.phones[0].steps[0].detail).toBe('Card → full alerts (were quiet) · After saving a listing');
+  });
+});

@@ -16,7 +16,7 @@ import PushMessage from '@/components/PushMessage';
 import PushSend from '@/components/push/PushSend';
 import PushSettings from '@/components/push/PushSettings';
 import { asksFor } from '@/lib/pushAskData';
-import { phonesFor } from '@/lib/pushPhonesData';
+import { phonesForMany, pushCountries } from '@/lib/pushPhonesData';
 import { storeTotals } from '@/lib/storeTotals';
 import { STATUS } from '@/lib/pushPhones';
 import { afterText } from '@/lib/pushAskStats';
@@ -180,10 +180,10 @@ function Log({ rows, total, cc }) {
 
 const TABS = [['overview', 'Overview'], ['allow', 'Allow notifications'], ['send', 'Send a notification'], ['settings', 'Settings']];
 
-const PeriodNav = ({ range, tab }) => (
+const PeriodNav = ({ range, tab, href }) => (
   <nav aria-label="Period" className="inline-flex rounded-full border border-ink/15 bg-white p-1">
     {PUSH_RANGES.map((n) => (
-      <Link key={n} href={`/notifications?${tab ? `tab=${tab}&` : ''}days=${n}`} aria-current={n === range ? 'page' : undefined}
+      <Link key={n} href={href ? href(n) : `/notifications?${tab ? `tab=${tab}&` : ''}days=${n}`} aria-current={n === range ? 'page' : undefined}
         className={`px-3.5 py-1.5 rounded-full text-[12.5px] font-medium ${n === range ? 'bg-ink text-paper' : 'text-ink/65 hover:bg-ink/5'}`}>
         {n ? `${n} days` : 'All time'}
       </Link>
@@ -201,74 +201,101 @@ const StatusPill = ({ s }) => (
 const STATUS_FILTERS = [['all', 'All'], ['on', 'ON'], ['not_yet', 'Not allowed yet'], ['said_no', 'Said no'], ['blocked', 'Blocked'], ['off_app', 'OFF — in the app'], ['off_settings', 'OFF — in phone settings'], ['off_old', 'OFF — reason not recorded'], ['gone', 'App deleted']];
 const userHref = (p) => `/analytics?user=${encodeURIComponent(p.userId)}${p.email ? `&email=${encodeURIComponent(p.email)}` : ''}`;
 
-function LiveNow({ d, cc, store }) {
+// Filters on top (owner 2026-12-06): all countries by default, Country + Phone filters; every
+// number, the phone list and the 30-day cards follow them. f = { ccs, ccSel, os, place, qs }.
+function AllowFilters({ f, countries }) {
+  const pill = (on) => `px-3 py-1.5 rounded-full text-[12.5px] font-medium ${on ? 'bg-ink text-paper' : 'text-ink/65 hover:bg-ink/5'}`;
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      <nav aria-label="Country" className="inline-flex flex-wrap rounded-full border border-ink/15 bg-white p-1">
+        {[['all', 'All countries'], ...countries.map((c) => [c, NAMES[c] || c.toUpperCase()])].map(([k, l]) => (
+          <Link key={k} href={f.qs({ cc: k === 'all' ? null : k, st: null })} aria-current={k === f.ccSel ? 'true' : undefined} className={pill(k === f.ccSel)}>{l}</Link>
+        ))}
+      </nav>
+      <nav aria-label="Phone" className="inline-flex rounded-full border border-ink/15 bg-white p-1">
+        {[['all', 'All phones'], ['ios', 'iPhone'], ['android', 'Android']].map(([k, l]) => (
+          <Link key={k} href={f.qs({ os: k === 'all' ? null : k, st: null })} aria-current={k === f.os ? 'true' : undefined} className={pill(k === f.os)}>{l}</Link>
+        ))}
+      </nav>
+    </div>
+  );
+}
+
+function LiveNow({ d, f, store }) {
   const t = d.totals;
   const s = store;
-  const dl = s && s.ios != null && s.android != null ? s.ios + s.android : null;
-  const iosHere = s?.iosByTerritory?.[cc.toUpperCase()] ?? null;
+  const wantIos = f.os !== 'android';
+  const wantAndroid = f.os !== 'ios';
+  const dl = !s ? null : f.os === 'ios' ? s.ios : f.os === 'android' ? s.android : (s.ios != null && s.android != null ? s.ios + s.android : null);
+  const terr = s?.iosByTerritory || {};
+  const iosHere = !s ? null : f.ccs.reduce((n, c) => n + (Number(terr[c.toUpperCase()]) || 0), 0);
+  const split = f.os === 'all';
   return (
-    <Card title="Right now" sub={`The current state of every phone with the app in ${NAMES[cc] || cc.toUpperCase()} — each phone counted once, in the one state it is in today (ON + not allowed yet + OFF = phones with the app). Not added up over time. Team phones left out.`}>
+    <Card title="Right now" sub={`The current state of every phone with the app in ${f.place}${f.os !== 'all' ? ` (${PHONE[f.os]} only)` : ''} — each phone counted once, in the one state it is in today (ON + not allowed yet + OFF = phones with the app). Not added up over time. Team phones left out.`}>
       <div className="p-5 grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-4">
-        <Metric label="Phones that opened the app" value={t.phones} sub={`${fmt(t.ios)} iPhone · ${fmt(t.android)} Android · in ${NAMES[cc] || cc.toUpperCase()}, last 12 months`} />
-        <Metric label="Notifications ON" value={t.on} sub={`${pct(t.on, t.phones)} · ${fmt(t.onIos)} iPhone · ${fmt(t.onAndroid)} Android`} />
+        <Metric label="Phones that opened the app" value={t.phones} sub={`${split ? `${fmt(t.ios)} iPhone · ${fmt(t.android)} Android · ` : ''}${f.place}, last 12 months`} />
+        <Metric label="Notifications ON" value={t.on} sub={`${pct(t.on, t.phones)}${split ? ` · ${fmt(t.onIos)} iPhone · ${fmt(t.onAndroid)} Android` : ''}`} />
         <Metric label="Not allowed yet" value={t.notYet} sub={`${pct(t.notYet, t.phones)}${t.saidNo ? ` · ${fmt(t.saidNo)} of them said no` : ''}`} />
         <Metric label="Turned them OFF" value={t.turnedOff} sub={`${fmt(t.offSettings)} in phone settings · ${fmt(t.offApp)} in the app${t.offOld ? ` · ${fmt(t.offOld)} before Dec 6 (where not recorded)` : ''}`} />
         <Metric label="App deleted" value={t.gone} sub="not counted in phones with the app" />
       </div>
       <div className="px-5 pb-4 pt-3 border-t border-ink/5 grid grid-cols-2 sm:grid-cols-3 gap-4">
-        <Metric label="Store downloads (12 months)" value={dl} sub={s ? `${fmt(s.ios)} iPhone · ${fmt(s.android)} Android · every country, re-downloads included` : 'Loading the store reports — refresh in a minute'} />
-        <Metric label={`iPhone downloads in ${NAMES[cc] || cc.toUpperCase()}`} value={iosHere} sub="App Store, 12 months (Google Play doesn’t split by country here)" />
-        <Metric label="Android phones with the app installed now" value={s?.androidActive ?? null} sub="Google Play, every country (Apple gives no such number)" />
+        <Metric label={`Store downloads (12 months)${f.os !== 'all' ? ` · ${PHONE[f.os]}` : ''}`} value={dl} sub={s ? `${split ? `${fmt(s.ios)} iPhone · ${fmt(s.android)} Android · ` : ''}every country, re-downloads included` : 'Loading the store reports — refresh in a minute'} />
+        {wantIos ? <Metric label={`iPhone downloads in ${f.place}`} value={iosHere} sub="App Store, 12 months (Google Play doesn’t split by country here)" /> : null}
+        {wantAndroid ? <Metric label="Android phones with the app installed now" value={s?.androidActive ?? null} sub="Google Play, every country (Apple gives no such number)" /> : null}
       </div>
-      <p className="px-5 pb-4 text-[11.5px] text-ink/45">Why fewer phones than downloads: a phone counts here once it opened the app in this country (the app’s own “opened” report). Downloads also count re-downloads, other countries and installs never opened.{s?.errors?.length ? ` · ${s.errors.join(' · ')}` : ''}</p>
+      <p className="px-5 pb-4 text-[11.5px] text-ink/45">Why fewer phones than downloads: a phone counts here once it opened the app in its country (the app’s own “opened” report). Downloads also count re-downloads and installs never opened. Store downloads are for every country — the stores don’t give them per country, except iPhone.{s?.errors?.length ? ` · ${s.errors.join(' · ')}` : ''}</p>
       {d.note ? <p className="px-5 pb-4 text-[12px] text-ink/50">App opens (PostHog) couldn&apos;t load: {d.note}. Phones are counted from notification sign-ups only.</p> : null}
+      {d.errors?.length ? <p className="px-5 pb-4 text-[12px]" style={{ color: '#8A2B16' }}>Couldn&apos;t load: {d.errors.join(' · ')}</p> : null}
     </Card>
   );
 }
 
-function PhonesList({ d, cc, st, range }) {
+function PhonesList({ d, f, st }) {
   const counts = Object.fromEntries(STATUS_FILTERS.map(([k]) => [k, k === 'all' ? d.phones.length : d.phones.filter((p) => p.status === k).length]));
   const rows = st === 'all' ? d.phones : d.phones.filter((p) => p.status === st);
   const LIMIT = 500;
-  const base = `/notifications?tab=allow${range !== 30 ? `&days=${range}` : ''}`;
+  const many = f.ccs.length > 1;
+  const cols = many ? 'grid-cols-[1.5fr_0.8fr_0.7fr_0.6fr_1.2fr_1fr_1.5fr]' : 'grid-cols-[1.6fr_0.8fr_0.7fr_1.2fr_1fr_1.6fr]';
   return (
-    <Card title="Every phone" sub="Who, which phone and app version, notifications ON / OFF now and when the card can show again. Click a phone for everything it did: each card and the answer, where they turned notifications on or off, tries to turn them off." aside={<CardNote>Last opened first · {fmt(rows.length)}</CardNote>}>
+    <Card title="Every phone" sub="Who, which phone and app version, notifications ON / OFF now and when the card can show again. Click a phone for everything it did: each card and the answer, where they turned notifications on or off, tries to turn them off." aside={<CardNote>Last opened first · {fmt(rows.length)} · times in each phone’s country</CardNote>}>
       <div className="px-5 pt-3 pb-1 flex flex-wrap gap-1.5">
         {STATUS_FILTERS.filter(([k]) => k === 'all' || counts[k]).map(([k, l]) => (
-          <Link key={k} href={k === 'all' ? base : `${base}&st=${k}`} aria-current={k === st ? 'true' : undefined}
+          <Link key={k} href={f.qs({ st: k === 'all' ? null : k })} aria-current={k === st ? 'true' : undefined}
             className={`text-[12px] font-semibold px-2.5 py-1 rounded-full border ${k === st ? 'bg-ink text-paper border-ink' : 'border-ink/15 text-ink/65 hover:text-ink'}`}>
             {l} <span className="tabular-nums opacity-70">{fmt(counts[k])}</span>
           </Link>
         ))}
       </div>
       <div className="overflow-x-auto">
-        <div className="min-w-[860px]">
-          <div className="grid grid-cols-[1.6fr_0.8fr_0.7fr_1.2fr_1fr_1.6fr] gap-3 px-5 py-2.5 border-b border-ink/10 text-[12px] text-ink/50 font-medium">
-            <span>Who</span><span>Phone</span><span>App</span><span>Notifications now</span><span>Last opened</span><span>Card next</span>
+        <div className={many ? 'min-w-[960px]' : 'min-w-[860px]'}>
+          <div className={`grid ${cols} gap-3 px-5 py-2.5 border-b border-ink/10 text-[12px] text-ink/50 font-medium`}>
+            <span>Who</span><span>Phone</span><span>App</span>{many ? <span>Country</span> : null}<span>Notifications now</span><span>Last opened</span><span>Card next</span>
           </div>
           {rows.length ? rows.slice(0, LIMIT).map((p) => (
-            <details key={p.key} className="group border-b border-ink/5 last:border-0">
-              <summary className="grid grid-cols-[1.6fr_0.8fr_0.7fr_1.2fr_1fr_1.6fr] gap-3 px-5 py-2.5 text-[13px] cursor-pointer list-none hover:bg-ink/[0.02] items-center">
+            <details key={`${p.cc}-${p.key}`} className="group border-b border-ink/5 last:border-0">
+              <summary className={`grid ${cols} gap-3 px-5 py-2.5 text-[13px] cursor-pointer list-none hover:bg-ink/[0.02] items-center`}>
                 <span className="min-w-0 truncate">
                   <span className="inline-block w-3 text-ink/40 group-open:rotate-90 transition-transform">›</span>
                   {p.name ? <>{p.name}{p.team ? <Team /> : null}</> : <span className="text-ink/45">Guest (no account){p.team ? <Team /> : null}</span>}
                 </span>
                 <span><Phone p={p.platform} /></span>
                 <span className="text-ink/65 tabular-nums">{p.version || '—'}</span>
+                {many ? <span className="text-ink/65">{NAMES[p.cc] || p.cc.toUpperCase()}</span> : null}
                 <span><StatusPill s={p.status} /></span>
-                <span className="text-ink/65 whitespace-nowrap tabular-nums">{when(p.lastAt, cc)}</span>
-                <span className="text-ink/65">{p.next.when ? <>From {when(p.next.when, cc)}</> : p.next.text}</span>
+                <span className="text-ink/65 whitespace-nowrap tabular-nums">{when(p.lastAt, p.cc)}</span>
+                <span className="text-ink/65">{p.next.when ? <>From {when(p.next.when, p.cc)}</> : p.next.text}</span>
               </summary>
               <div className="px-5 pb-4 pt-1 ml-3 grid gap-4 lg:grid-cols-[1fr_1.4fr]">
                 <div className="space-y-2">
                   <p className="text-[12.5px]"><span className="text-ink/50">Now: </span><span style={{ color: TONE[p.tone] }} className="font-semibold">{p.text}</span></p>
                   {p.summary.map((l, i) => (
-                    <p key={i} className="text-[12.5px]" style={{ color: TONE[l.tone] }}>{l.text}{l.at ? <span className="text-ink/45"> · {when(l.at, cc)}</span> : null}</p>
+                    <p key={i} className="text-[12.5px]" style={{ color: TONE[l.tone] }}>{l.text}{l.at ? <span className="text-ink/45"> · {when(l.at, p.cc)}</span> : null}</p>
                   ))}
-                  <p className="text-[12.5px] text-ink/65"><span className="text-ink/50">Card next: </span>{p.next.when ? <>from {when(p.next.when, cc)}, at their next good moment</> : p.next.text}{p.next.kind ? <span className="block text-ink/50">{p.next.kind}</span> : null}</p>
+                  <p className="text-[12.5px] text-ink/65"><span className="text-ink/50">Card next: </span>{p.next.when ? <>from {when(p.next.when, p.cc)}, at their next good moment</> : p.next.text}{p.next.kind ? <span className="block text-ink/50">{p.next.kind}</span> : null}</p>
                   <p className="text-[11.5px] text-ink/45">
-                    Using the app since {when(p.firstAt, cc)}{p.install ? <> · install <span className="font-mono">…{String(p.install).slice(-6)}</span></> : ' · older app (no install id)'}
-                    {p.userId ? <> · <Link href={userHref(p)} className="underline underline-offset-2">Open their activity</Link></> : null}
+                    {NAMES[p.cc] || p.cc.toUpperCase()} · using the app since {when(p.firstAt, p.cc)}{p.install ? <> · install <span className="font-mono">…{String(p.install).slice(-6)}</span></> : ' · older app (no install id)'}
+                    {p.userId && p.cc === f.active ? <> · <Link href={userHref(p)} className="underline underline-offset-2">Open their activity</Link></> : null}
                   </p>
                 </div>
                 <div>
@@ -277,7 +304,7 @@ function PhonesList({ d, cc, st, range }) {
                     <ol className="space-y-1.5">
                       {p.steps.map((s, i) => (
                         <li key={i} className="grid grid-cols-[96px_1fr] gap-2 text-[12.5px]">
-                          <span className="text-ink/50 tabular-nums whitespace-nowrap">{when(s.at, cc)}</span>
+                          <span className="text-ink/50 tabular-nums whitespace-nowrap">{when(s.at, p.cc)}</span>
                           <span><span className="font-medium" style={{ color: TONE[s.tone] }}>{s.title}</span>{s.detail ? <span className="text-ink/55"> · {s.detail}</span> : null}</span>
                         </li>
                       ))}
@@ -294,18 +321,20 @@ function PhonesList({ d, cc, st, range }) {
   );
 }
 
-async function AllowTab({ cc, range, st = 'all' }) {
+async function AllowTab({ f, range, st = 'all' }) {
   let d = null; let err = null; let ph = null; let phErr = null; let store = null;
+  const platform = f.os === 'all' ? null : f.os;
   await Promise.all([
-    asksFor(cc, range).then((x) => { d = x; }).catch((e) => { err = String(e?.message || e).slice(0, 200); }),
-    phonesFor(cc).then((x) => { ph = x; }).catch((e) => { phErr = String(e?.message || e).slice(0, 200); }),
+    asksFor(f.ccs, range, { platform }).then((x) => { d = x; }).catch((e) => { err = String(e?.message || e).slice(0, 200); }),
+    phonesForMany(f.ccs, { platform }).then((x) => { ph = x; }).catch((e) => { phErr = String(e?.message || e).slice(0, 200); }),
     storeTotals().then((x) => { store = x; }).catch(() => {}),
   ]);
-  const live = ph ? <><LiveNow d={ph} cc={cc} store={store} /><PhonesList d={ph} cc={cc} st={st} range={range} /></>
+  const cc = f.ccs[0];
+  const live = ph ? <><LiveNow d={ph} f={f} store={store} /><PhonesList d={ph} f={f} st={st} /></>
     : <p className="rounded-[14px] px-4 py-3 text-[13px]" style={{ background: '#FBEDE9', color: '#8A2B16' }}>Couldn&apos;t load the phones: {phErr}</p>;
   const period = range ? `Last ${range} days` : 'All time';
   if (err) return <>{live}<p className="rounded-[14px] px-4 py-3 text-[13px]" style={{ background: '#FBEDE9', color: '#8A2B16' }}>Couldn&apos;t load: {err}</p></>;
-  if (!d?.ready) return <>{live}<p className="rounded-[14px] px-4 py-3 text-[13px]" style={{ background: '#FBF3E0', color: '#6B4E12' }}>Not recording yet in {NAMES[cc] || cc.toUpperCase()}: run <span className="font-mono">{d?.migration}</span> on this country&apos;s database. Counting starts with the app update that logs the card.</p></>;
+  if (!d?.ready) return <>{live}<p className="rounded-[14px] px-4 py-3 text-[13px]" style={{ background: '#FBF3E0', color: '#6B4E12' }}>Not recording yet in {f.place}: run <span className="font-mono">{d?.migration}</span> on the database. Counting starts with the app update that logs the card.</p></>;
   const t = d.totals;
   return (
     <>
@@ -364,7 +393,7 @@ async function AllowTab({ cc, range, st = 'all' }) {
             <tbody>
               {d.log.length ? d.log.map((r, i) => (
                 <tr key={`${r.at}-${i}`} className="border-b border-ink/5 last:border-0">
-                  <td className="px-5 py-2.5 whitespace-nowrap tabular-nums">{when(r.at, cc)}</td>
+                  <td className="px-5 py-2.5 whitespace-nowrap tabular-nums">{when(r.at, r.cc || cc)}</td>
                   <td className="px-3 py-2.5 font-medium" style={{ color: r.tone === 'good' ? '#1F6B43' : r.tone === 'bad' ? '#8A2B16' : undefined }}>{r.title}</td>
                   <td className="px-3 py-2.5 text-ink/65">{r.detail || '—'}</td>
                   <td className="px-3 py-2.5"><Phone p={r.platform || 'unknown'} />{r.phone ? <span className="ml-1.5 text-[11px] text-ink/40 font-mono">…{r.phone}</span> : null}</td>
@@ -376,7 +405,7 @@ async function AllowTab({ cc, range, st = 'all' }) {
         </div>
       </Card>
 
-      <Card title="Each phone that allowed" aside={<CardNote>Newest first · {fmt(d.recentTotal)} · times in {NAMES[cc] || cc.toUpperCase()} time</CardNote>}>
+      <Card title="Each phone that allowed" aside={<CardNote>Newest first · {fmt(d.recentTotal)} · times in each phone’s country</CardNote>}>
         <div className="overflow-x-auto">
           <table className="w-full text-[13px]">
             <thead><tr className="border-b border-ink/10 text-[12px] text-ink/50">
@@ -389,7 +418,7 @@ async function AllowTab({ cc, range, st = 'all' }) {
             <tbody>
               {d.recent.length ? d.recent.map((r, i) => (
                 <tr key={`${r.at}-${i}`} className="border-b border-ink/5 last:border-0">
-                  <td className="px-5 py-2.5 whitespace-nowrap tabular-nums">{when(r.at, cc)}</td>
+                  <td className="px-5 py-2.5 whitespace-nowrap tabular-nums">{when(r.at, r.cc || cc)}</td>
                   <td className="px-3 py-2.5">{r.label}</td>
                   <td className="px-3 py-2.5 text-ink/65">{afterText(r.afterMs)}{r.times > 1 ? ` · card seen ${r.times} times` : ''}</td>
                   <td className="px-3 py-2.5"><Phone p={r.platform || 'unknown'} /></td>
@@ -422,17 +451,30 @@ export default async function NotificationsPage({ searchParams }) {
   if (tab === 'allow') {
     const raw = Number(searchParams?.days);
     const range = PUSH_RANGES.includes(raw) && searchParams?.days != null ? raw : 30;
+    // all countries by default; ?cc=py|bo|… and ?os=ios|android filter everything (owner 2026-12-06)
+    const countries = pushCountries();
+    const ccSel = countries.includes(searchParams?.cc) ? searchParams.cc : 'all';
+    const os = ['ios', 'android'].includes(searchParams?.os) ? searchParams.os : 'all';
+    const st = STATUS_FILTERS.some(([k]) => k === searchParams?.st) ? searchParams.st : 'all';
+    const cur = { days: range !== 30 ? String(range) : null, cc: ccSel === 'all' ? null : ccSel, os: os === 'all' ? null : os, st: st === 'all' ? null : st };
+    const qs = (over = {}) => {
+      const p = new URLSearchParams({ tab: 'allow' });
+      for (const [k, v] of Object.entries({ ...cur, ...over })) if (v != null && v !== '') p.set(k, v);
+      return `/notifications?${p.toString()}`;
+    };
+    const f = { ccs: ccSel === 'all' ? countries : [ccSel], ccSel, os, active: cc, qs, place: ccSel === 'all' ? 'all countries' : (NAMES[ccSel] || ccSel.toUpperCase()) };
     return (
       <div className="max-w-[1320px] space-y-6">
         <header className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <h1 className="text-[28px] font-bold tracking-head text-ink">Notifications</h1>
-            <p className="text-[13.5px] text-ink/55 mt-0.5">Every phone with the app in {NAMES[cc] || cc.toUpperCase()}: notifications ON or OFF right now and why, and everything each phone did — then which moments in the app get phones to allow them.</p>
+            <p className="text-[13.5px] text-ink/55 mt-0.5">Every phone with the app in {f.place}{os !== 'all' ? ` (${PHONE[os]})` : ''}: notifications ON or OFF right now and why, and everything each phone did — then which moments in the app get phones to allow them.</p>
           </div>
-          <PeriodNav range={range} tab="allow" />
+          <PeriodNav range={range} tab="allow" href={(n) => qs({ days: n === 30 ? null : String(n) })} />
         </header>
         <Tabs tab="allow" />
-        <AllowTab cc={cc} range={range} st={STATUS_FILTERS.some(([k]) => k === searchParams?.st) ? searchParams.st : 'all'} />
+        <AllowFilters f={f} countries={countries} />
+        <AllowTab f={f} range={range} st={st} />
       </div>
     );
   }

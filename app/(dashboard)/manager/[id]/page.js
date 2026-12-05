@@ -51,7 +51,7 @@ const KIND = {
 const AUTOMATION = {
   draft_reminders: 'Unfinished-draft reminders', first_listing_free_home: 'First-listing gift', listing_views_milestone: 'Listing views',
   duplicate_listings: 'Same listing twice', paid_listings: 'Paid listings', no_listing_nudge: 'No listing yet', listing_held: 'Listing not published',
-  listing_saves_milestone: 'Listing getting saved', welcome: 'Welcome', account_deleted: 'Goodbye email', 'one-off': 'One-off emails',
+  listing_saves_milestone: 'Listing getting saved', profile_bonus: 'Complete your profile → +1 free listing', welcome: 'Welcome', account_deleted: 'Goodbye email', 'one-off': 'One-off emails',
 };
 const automationName = (v) => AUTOMATION[v] || String(v || '').replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
 const channelName = (c) => ({ both: 'Email + WhatsApp', whatsapp_first: 'WhatsApp, then email', whatsapp: 'WhatsApp', email: 'Email' }[c] || c || '');

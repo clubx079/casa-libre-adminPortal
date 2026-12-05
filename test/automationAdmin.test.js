@@ -208,3 +208,59 @@ describe('draft reminder template (migrations/013 in the buyer portal)', () => {
     expect(fs.readFileSync(buyerPath, 'utf8').replace(/\r\n/g, '\n')).toBe(here);
   });
 });
+
+import { selectedOffer, SELECTED_DEFAULTS } from '../lib/automationAdmin.js';
+import { automationSlots } from '../lib/whatsappAdmin.js';
+import { templateVars } from '../lib/emailTemplateRender.js';
+
+describe('first listing — "selected offer" mode (milestones = [credit_days, every_hours, max_sends])', () => {
+  it('accepts null (old mode) and three whole numbers in range', () => {
+    expect(validateSettings({ milestones: null }).value.milestones).toBeNull();
+    const v = validateSettings({ milestones: [30, 48, 10], template_id: 'c1' });
+    expect(v.ok).toBe(true);
+    expect(v.value).toMatchObject({ milestones: [30, 48, 10], template_id: 'c1' });
+    expect(validateSettings({ milestones: ['1', '720', '30'] }).value.milestones).toEqual([1, 720, 30]);
+    expect(validateSettings({ milestones: [365, 1, 1] }).ok).toBe(true);
+  });
+  it('rejects a wrong shape or out-of-range values, per field', () => {
+    expect(validateSettings({ milestones: [30, 48] }).errors.milestones).toBeTruthy();
+    expect(validateSettings({ milestones: 'x' }).errors.milestones).toBeTruthy();
+    const bad = validateSettings({ milestones: [0, 721, 31] });
+    expect(bad.ok).toBe(false);
+    expect(Object.keys(bad.errors).sort()).toEqual(['credit_days', 'every_hours', 'max_sends']);
+    expect(bad.value.milestones).toBeUndefined();
+    expect(validateSettings({ milestones: [366, 48, 10] }).errors.credit_days).toMatch(/1 and 365/);
+    expect(validateSettings({ milestones: [30, 1.5, 10] }).errors.every_hours).toMatch(/1 and 720/);
+    expect(validateSettings({ milestones: [30, 48, ''] }).errors.max_sends).toMatch(/1 and 30/);
+  });
+  it('template_id empty → null; not sent → untouched', () => {
+    expect(validateSettings({ template_id: '' }).value.template_id).toBeNull();
+    expect('template_id' in validateSettings({ wait_days: 7 }).value).toBe(false);
+  });
+  it('selectedOffer reads the row', () => {
+    expect(selectedOffer({ milestones: [30, 48, 10] })).toEqual({ selected: true, creditDays: 30, everyHours: 48, maxSends: 10 });
+    expect(selectedOffer({ milestones: null })).toEqual({ selected: false, creditDays: SELECTED_DEFAULTS[0], everyHours: SELECTED_DEFAULTS[1], maxSends: SELECTED_DEFAULTS[2] });
+    expect(selectedOffer(null).selected).toBe(false);
+  });
+  it('stats: a "selected" run is an open offer like "offered"; not claimed and credit-only counted', () => {
+    const s = automationStats([
+      { status: 'skipped', skip_reason: 'offered' },
+      { status: 'skipped', skip_reason: 'selected' },
+      { status: 'skipped', skip_reason: 'not_claimed' },
+      { status: 'gifted', property_id: null },
+      { status: 'gifted', property_id: 'p1' },
+      { status: 'skipped', skip_reason: 'internal' },
+    ]);
+    expect(s).toMatchObject({ offered: 2, selected: 1, notClaimed: 1, gifted: 2, creditOnly: 1, inFlow: 2, skipped: 1 });
+  });
+  it('the confirmation email shows in template usage and as a WhatsApp slot', () => {
+    const row = { id: 'first_listing_free_home', gift_template_id: 'g', reminder_template_id: 'r', template_id: 'c' };
+    expect(templateUsage('c', [row])).toEqual(['First listing → selected offer confirmation email']);
+    expect(automationSlots(row, []).map((x) => x.slot)).toEqual(['gift_template_id', 'reminder_template_id', 'template_id']);
+  });
+  it('the new template variables follow claim_url', () => {
+    const keys = templateVars.map((v) => v.key);
+    const i = keys.indexOf('claim_url');
+    expect(keys.slice(i, i + 5)).toEqual(['claim_url', 'credit_days', 'credit_until', 'listing_line', 'reminder_line']);
+  });
+});

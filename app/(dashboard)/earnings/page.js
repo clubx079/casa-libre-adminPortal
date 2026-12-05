@@ -208,66 +208,59 @@ const fromForm = ({ custom_type, ...f }) => ({ ...f, product_type: f.product_typ
 const SOURCE_COLOR = Object.fromEntries(SOURCES.map((x) => [x.key, TYPE_COLOR[x.type] || TYPE_COLOR.Other]));
 const billingText = (b) => (!b || !b.length ? '—' : b.map((x) => BILLING_LABEL[x] || x).join(' / '));
 function Sources({ sources, canWrite, onAdd, periodLabel }) {
-  const th = 'py-2 pr-3 font-medium';
   return (
-    <div className="rounded-[14px] p-5" style={CARD} data-testid="earn-sources">
-      <div className="text-[15px] font-bold" style={{ color: T.textPrimary }}>All revenue sources</div>
-      <div className="text-[12px] mb-3" style={{ color: T.textSecondary }}>Every way Casa-Libre makes money in this country, also the ones at US$0. Card sources fill in by themselves; the others come from the entries added with “+ Add revenue”. Revenue = paid in {periodLabel.toLowerCase()}.</div>
-      <div className="overflow-x-auto">
-        <table className="w-full text-[13px]" style={{ minWidth: 900 }}>
-          <thead><tr className="text-left" style={{ color: T.textMuted }}>
-            <th className={th}>Source</th><th className={th}>Price</th><th className={th}>Billing</th><th className={th}>How it comes in</th>
-            <th className={`${th} text-right`}>Sales</th><th className={`${th} text-right`}>Revenue</th><th className={`${th} text-right`}>Owed</th><th className="py-2 font-medium"><span className="sr-only">Add</span></th>
-          </tr></thead>
-          <tbody>
-            {sources.map((s) => (
-              <SourceRows key={s.key} s={s} canWrite={canWrite} onAdd={onAdd} />
-            ))}
-          </tbody>
-        </table>
+    <div data-testid="earn-sources">
+      <div className="flex items-baseline gap-2 mb-2">
+        <div className="text-[15px] font-bold" style={{ color: T.textPrimary }}>All revenue sources</div>
+        <div className="text-[12px]" style={{ color: T.textSecondary }}>revenue = paid in {periodLabel.toLowerCase()} · card sources fill in by themselves, the rest are added here</div>
+      </div>
+      {/* Partner ads first (2 wide: one line per company), then the rest — 4 a row on wide screens */}
+      <div className="grid gap-3 grid-cols-1 sm:grid-cols-2 xl:grid-cols-4">
+        {[...sources.filter((s) => s.perAd), ...sources.filter((s) => !s.perAd)].map((s) => <SourceBlock key={s.key} s={s} canWrite={canWrite} onAdd={onAdd} />)}
       </div>
     </div>
   );
 }
-function SourceRows({ s, canWrite, onAdd }) {
+function SourceBlock({ s, canWrite, onAdd }) {
   const muted = { color: T.textMuted };
-  const addBtn = (prefill, label = '+ Add') => (canWrite ? <button type="button" className="text-[12px] font-semibold underline whitespace-nowrap" onClick={() => onAdd(prefill)}>{label}</button> : null);
   const def = SOURCES.find((x) => x.key === s.key);
+  const addBtn = (prefill, label = '+ Add') => (canWrite ? <button type="button" className="text-[12px] font-semibold underline whitespace-nowrap" onClick={() => onAdd(prefill)}>{label}</button> : null);
+  const priceLine = s.perAd ? null : [s.price != null ? usd(s.price) : null, billingText(s.via === 'card' ? ['one_time'] : s.billings).replace('—', '')].filter(Boolean).join(' · ');
   return (
-    <>
-      <tr className="border-t align-top" style={{ borderColor: T.borderLight }} data-testid={`src-${s.key}`}>
-        <td className="py-2.5 pr-3">
-          <span className="inline-flex items-center gap-1.5 font-semibold" style={{ color: T.textPrimary }}><span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ background: SOURCE_COLOR[s.key] }} />{s.label}</span>
-          <div className="text-[10.5px] mt-0.5" style={muted}>{s.via === 'card' ? 'Automatic · card checkout' : 'Added by admin'}</div>
-        </td>
-        <td className="py-2.5 pr-3 tabular-nums whitespace-nowrap">{s.perAd ? <span style={muted}>per company ↓</span> : s.price != null ? usd(s.price) : <span style={muted}>—</span>}</td>
-        <td className="py-2.5 pr-3 whitespace-nowrap">{s.perAd ? <span style={muted}>per company ↓</span> : billingText(s.via === 'card' ? ['one_time'] : s.billings)}</td>
-        <td className="py-2.5 pr-3 text-[12px] max-w-[340px]" style={{ color: T.textSecondary }}>{s.how}</td>
-        <td className="py-2.5 pr-3 text-right tabular-nums">{s.sales}</td>
-        <td className="py-2.5 pr-3 text-right tabular-nums font-semibold">{usd(s.revenue)}</td>
-        <td className="py-2.5 pr-3 text-right tabular-nums" style={{ color: s.owed ? T.warning : T.textMuted }}>{s.owed ? usd(s.owed) : '—'}</td>
-        <td className="py-2.5 text-right">{s.via === 'manual' && !s.perAd ? addBtn({ product_type: def.type, billing: s.key === 'pro' ? 'monthly' : 'one_time' }) : null}</td>
-      </tr>
-      {s.perAd && (s.lines.length ? s.lines.map((l, i) => (
-        <tr key={`${l.adId || l.company}-${i}`} className="align-top" style={{ background: T.bgSurface }} data-testid="src-ad-line">
-          <td className="py-2 pr-3 pl-5">
-            <div className="font-medium" style={{ color: T.textPrimary }}>{l.company}</div>
-            <div className="text-[10.5px]" style={muted}>{l.ad ? `Ad: ${l.ad}${l.adStatus && l.adStatus !== 'active' ? ` (${l.adStatus})` : ''}` : 'No ad linked'}</div>
-          </td>
-          <td className="py-2 pr-3 tabular-nums whitespace-nowrap font-semibold">{l.amount != null ? <>{usd(l.amount)}{l.billing === 'monthly' && <span className="font-normal" style={muted}> /mo</span>}</> : <span className="font-normal" style={{ color: T.warning }}>No fee entered</span>}</td>
-          <td className="py-2 pr-3 whitespace-nowrap">{l.billing === 'monthly' ? <Pill tone="info">Monthly</Pill> : l.billing ? 'One-time' : <span style={muted}>—</span>}</td>
-          <td className="py-2 pr-3 text-[12px]" style={{ color: T.textSecondary }}>
-            {l.status ? <><Pill tone={STATUS_TONE[l.status] || 'neutral'}>{STATUS_LABEL[l.status] || l.status}</Pill>{l.start ? <span className="ml-2">since {fmtDay(l.start)}{l.end ? ` · until ${fmtDay(l.end)}` : ''}</span> : null}</> : 'Enter what this company pays to count it here.'}
-          </td>
-          <td className="py-2 pr-3 text-right tabular-nums" style={muted}>{l.entries || '—'}</td>
-          <td className="py-2 pr-3 text-right tabular-nums">{usd(l.revenue)}</td>
-          <td className="py-2 pr-3 text-right tabular-nums" style={{ color: l.owed ? T.warning : T.textMuted }}>{l.owed ? usd(l.owed) : '—'}</td>
-          <td className="py-2 text-right">{l.amount == null ? addBtn({ product_type: 'Partner ad', billing: 'monthly', customer: l.company, ad_campaign_id: l.adId || '' }, '+ Add fee') : null}</td>
-        </tr>
-      )) : (
-        <tr style={{ background: T.bgSurface }}><td colSpan={8} className="py-2 pl-5 text-[12px]" style={muted}>No partner ads in this country yet. {addBtn({ product_type: 'Partner ad', billing: 'monthly' }, '+ Add a partner’s fee')}</td></tr>
-      ))}
-    </>
+    <div className={`rounded-[14px] p-4 flex flex-col gap-2 ${s.perAd ? 'sm:col-span-2' : ''}`} style={{ ...CARD, borderTop: `4px solid ${SOURCE_COLOR[s.key]}` }} data-testid={`src-${s.key}`}>
+      <div className="flex items-start gap-2">
+        <div className="font-semibold text-[14px] leading-tight mr-auto" style={{ color: T.textPrimary }}>{s.label}</div>
+        <span className="text-[10px] uppercase tracking-wide whitespace-nowrap" style={muted}>{s.via === 'card' ? 'Automatic' : 'Added by admin'}</span>
+      </div>
+      <div className="text-[24px] font-bold tabular-nums leading-none" style={{ color: T.textPrimary }}>{usd(s.revenue)}</div>
+      <div className="text-[12px]" style={{ color: T.textSecondary }}>
+        {s.sales} {s.sales === 1 ? 'sale' : 'sales'}{s.owed ? <span style={{ color: T.warning }}> · {usd(s.owed)} owed</span> : null}{priceLine ? <> · <span className="font-semibold" style={{ color: T.textPrimary }}>{priceLine}</span></> : null}
+      </div>
+      {s.perAd ? (
+        <div className="flex flex-col gap-1.5 mt-1">
+          {s.lines.length ? s.lines.map((l, i) => (
+            <div key={`${l.adId || l.company}-${i}`} className="rounded-[10px] px-3 py-2 flex flex-wrap items-center gap-x-3 gap-y-1" style={{ background: T.bgSurface }} data-testid="src-ad-line">
+              <div className="mr-auto min-w-0">
+                <div className="font-semibold text-[13px]" style={{ color: T.textPrimary }}>{l.company}</div>
+                <div className="text-[10.5px] truncate" style={muted}>{l.ad ? `Ad: ${l.ad}${l.adStatus && l.adStatus !== 'active' ? ` (${l.adStatus})` : ''}` : 'No ad linked'}</div>
+              </div>
+              {l.amount != null ? (
+                <>
+                  <span className="tabular-nums font-bold text-[14px]">{usd(l.amount)}{l.billing === 'monthly' && <span className="font-normal text-[12px]" style={muted}> /mo</span>}</span>
+                  {l.billing === 'monthly' ? <Pill tone="info">Monthly</Pill> : <Pill tone="neutral">One-time</Pill>}
+                  {l.status ? <Pill tone={STATUS_TONE[l.status] || 'neutral'}>{STATUS_LABEL[l.status] || l.status}</Pill> : null}
+                  {l.start ? <span className="text-[11px]" style={muted}>since {fmtDay(l.start)}{l.end ? ` · until ${fmtDay(l.end)}` : ''}</span> : null}
+                </>
+              ) : (
+                <><span className="text-[12px] font-semibold" style={{ color: T.warning }}>No fee entered</span>{addBtn({ product_type: 'Partner ad', billing: 'monthly', customer: l.company, ad_campaign_id: l.adId || '' }, '+ Add fee')}</>
+              )}
+            </div>
+          )) : <div className="text-[12px]" style={muted}>No partner ads in this country yet. {addBtn({ product_type: 'Partner ad', billing: 'monthly' }, '+ Add a partner’s fee')}</div>}
+        </div>
+      ) : null}
+      <div className="text-[11.5px] leading-snug mt-auto pt-1" style={muted}>{s.how}</div>
+      {s.via === 'manual' && !s.perAd ? <div>{addBtn({ product_type: def.type, billing: s.key === 'pro' ? 'monthly' : 'one_time' })}</div> : null}
+    </div>
   );
 }
 
@@ -469,6 +462,9 @@ export default function EarningsPage() {
 
       {editing ? <ItemForm form={form} setForm={setForm} errors={errors} ads={data.ads || []} busy={busy} isNew={editing === 'new'} onSave={save} onCancel={close} /> : null}
 
+      {/* Every revenue source, on top (owner 2026-12-05) */}
+      <Sources sources={v.sources} canWrite={canWrite} onAdd={openWith} periodLabel={(PERIODS.find(([k]) => k === period) || [null, 'the period'])[1]} />
+
       {/* Filters */}
       <div className="rounded-[14px] p-4 flex flex-wrap items-center gap-2" style={CARD} data-testid="earn-filters">
         <Select value={period} onChange={setPeriod} options={PERIODS} testid="f-period" />
@@ -510,8 +506,6 @@ export default function EarningsPage() {
           <p className="text-[11.5px] leading-snug pt-2 border-t" style={{ color: T.textMuted, borderColor: T.borderLight }}>Featured listing = Verified, Home page and renewals. Paid listing = extra listings past the free ones and 30-day extensions. Everything else is added by hand.</p>
         </div>
       </div>
-
-      <Sources sources={v.sources} canWrite={canWrite} onAdd={openWith} periodLabel={(PERIODS.find(([k]) => k === period) || [null, 'the period'])[1]} />
 
       {/* Ledger */}
       <div className="rounded-[14px] p-5" style={CARD} data-testid="earn-ledger">

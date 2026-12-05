@@ -4,7 +4,9 @@
 // English (button for the original). Data: lib/pushData.js → lib/pushStats.js.
 // Tabs: Overview (this) · Send (write a notification, send now / schedule / test —
 // components/push/PushSend.js) · Settings (every automatic notification: on/off, texts, hours,
-// limits — components/push/PushSettings.js). Both need migration 035.
+// limits — components/push/PushSettings.js). Both need migration 035. · Allow (owner 2026-12-06:
+// how many phones allowed notifications, after which moment of the app's card, when —
+// lib/pushAskData.js → lib/pushAskStats.js; needs buyer migration 036).
 import Link from 'next/link';
 import { activeCountry } from '@/lib/adminCountry';
 import { pushFor } from '@/lib/pushData';
@@ -13,6 +15,8 @@ import { Card, CardNote } from '@/components/AdminCard';
 import PushMessage from '@/components/PushMessage';
 import PushSend from '@/components/push/PushSend';
 import PushSettings from '@/components/push/PushSettings';
+import { asksFor } from '@/lib/pushAskData';
+import { afterText } from '@/lib/pushAskStats';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,7 +38,7 @@ function Metric({ label, value, sub }) {
   return (
     <div className="min-w-0">
       <p className="text-[12px] text-ink/55">{label}</p>
-      <p className="text-[24px] leading-tight font-bold tabular-nums text-ink mt-0.5">{fmt(value)}</p>
+      <p className="text-[24px] leading-tight font-bold tabular-nums text-ink mt-0.5">{typeof value === 'string' ? value : fmt(value)}</p>
       {sub ? <p className="text-[11.5px] text-ink/45 mt-0.5">{sub}</p> : null}
     </div>
   );
@@ -171,7 +175,94 @@ function Log({ rows, total, cc }) {
   );
 }
 
-const TABS = [['overview', 'Overview'], ['send', 'Send a notification'], ['settings', 'Settings']];
+const TABS = [['overview', 'Overview'], ['allow', 'Allow notifications'], ['send', 'Send a notification'], ['settings', 'Settings']];
+
+const PeriodNav = ({ range, tab }) => (
+  <nav aria-label="Period" className="inline-flex rounded-full border border-ink/15 bg-white p-1">
+    {PUSH_RANGES.map((n) => (
+      <Link key={n} href={`/notifications?${tab ? `tab=${tab}&` : ''}days=${n}`} aria-current={n === range ? 'page' : undefined}
+        className={`px-3.5 py-1.5 rounded-full text-[12.5px] font-medium ${n === range ? 'bg-ink text-paper' : 'text-ink/65 hover:bg-ink/5'}`}>
+        {n ? `${n} days` : 'All time'}
+      </Link>
+    ))}
+  </nav>
+);
+
+// The app's "Activar notificaciones" card: which moments get phones to allow notifications.
+async function AllowTab({ cc, range }) {
+  let d = null; let err = null;
+  try { d = await asksFor(cc, range); } catch (e) { err = String(e?.message || e).slice(0, 200); }
+  const period = range ? `Last ${range} days` : 'All time';
+  if (err) return <p className="rounded-[14px] px-4 py-3 text-[13px]" style={{ background: '#FBEDE9', color: '#8A2B16' }}>Couldn&apos;t load: {err}</p>;
+  if (!d?.ready) return <p className="rounded-[14px] px-4 py-3 text-[13px]" style={{ background: '#FBF3E0', color: '#6B4E12' }}>Not recording yet in {NAMES[cc] || cc.toUpperCase()}: run <span className="font-mono">{d?.migration}</span> on this country&apos;s database. Counting starts with the app update that logs the card.</p>;
+  const t = d.totals;
+  return (
+    <>
+      <Card title="Phones that allowed notifications" sub={`${period}. Counted when the person says yes on the app's card (or turns the switch on in the Account tab). One phone counts once. Team accounts left out.`}>
+        <div className="p-5 grid grid-cols-2 sm:grid-cols-6 gap-4">
+          <Metric label="New phones allowed" value={t.allowedPhones} sub={`${fmt(t.ios)} iPhone · ${fmt(t.android)} Android`} />
+          <Metric label="Signed in when allowing" value={t.signedIn} sub={`${fmt(t.allowedPhones - t.signedIn)} guests`} />
+          <Metric label="Phones that saw the card" value={t.shownPhones} sub={`${fmt(t.cardsShown)} times shown`} />
+          <Metric label="Said yes" value={t.rate == null ? null : `${Math.round(t.rate * 100)}%`} sub="of phones that saw the card" />
+          <Metric label="&quot;Ahora no&quot;" value={t.later} sub="card comes back after 3 days" />
+          <Metric label="Said no on the phone" value={t.denied} sub="the system question" />
+        </div>
+      </Card>
+
+      <Card title="By moment" aside={<CardNote>{period} · what opened the card</CardNote>}>
+        <div className="overflow-x-auto">
+          <table className="w-full text-[13px]">
+            <thead><tr className="border-b border-ink/10 text-[12px] text-ink/50">
+              <th scope="col" className="text-left font-medium px-5 py-2.5">Moment</th>
+              <th scope="col" className="text-right font-medium px-3 py-2.5">Phones shown</th>
+              <th scope="col" className="text-right font-medium px-3 py-2.5">Allowed</th>
+              <th scope="col" className="text-right font-medium px-3 py-2.5">Said yes</th>
+              <th scope="col" className="text-right font-medium px-3 py-2.5">&quot;Ahora no&quot;</th>
+              <th scope="col" className="text-right font-medium px-5 py-2.5">Said no</th>
+            </tr></thead>
+            <tbody>
+              {d.byMoment.length ? d.byMoment.map((r) => (
+                <tr key={r.moment} className="border-b border-ink/5 last:border-0">
+                  <td className="px-5 py-2.5 text-ink">{r.label}</td>
+                  <td className="px-3 py-2.5 text-right tabular-nums">{fmt(r.shown)}</td>
+                  <td className="px-3 py-2.5 text-right tabular-nums font-semibold">{fmt(r.allowed)}</td>
+                  <td className="px-3 py-2.5 text-right tabular-nums">{r.rate == null ? '—' : `${Math.round(r.rate * 100)}%`}</td>
+                  <td className="px-3 py-2.5 text-right tabular-nums">{fmt(r.later)}</td>
+                  <td className="px-5 py-2.5 text-right tabular-nums">{fmt(r.denied)}</td>
+                </tr>
+              )) : <tr><td colSpan={6} className="px-5 py-4 text-ink/50">Nothing yet in this period.</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+
+      <Card title="Each phone that allowed" aside={<CardNote>Newest first · {fmt(d.recentTotal)} · times in {NAMES[cc] || cc.toUpperCase()} time</CardNote>}>
+        <div className="overflow-x-auto">
+          <table className="w-full text-[13px]">
+            <thead><tr className="border-b border-ink/10 text-[12px] text-ink/50">
+              <th scope="col" className="text-left font-medium px-5 py-2.5">When</th>
+              <th scope="col" className="text-left font-medium px-3 py-2.5">Moment</th>
+              <th scope="col" className="text-left font-medium px-3 py-2.5">After the first card</th>
+              <th scope="col" className="text-left font-medium px-3 py-2.5">Phone</th>
+              <th scope="col" className="text-left font-medium px-5 py-2.5">Who</th>
+            </tr></thead>
+            <tbody>
+              {d.recent.length ? d.recent.map((r, i) => (
+                <tr key={`${r.at}-${i}`} className="border-b border-ink/5 last:border-0">
+                  <td className="px-5 py-2.5 whitespace-nowrap tabular-nums">{when(r.at, cc)}</td>
+                  <td className="px-3 py-2.5">{r.label}</td>
+                  <td className="px-3 py-2.5 text-ink/65">{afterText(r.afterMs)}{r.times > 1 ? ` · card seen ${r.times} times` : ''}</td>
+                  <td className="px-3 py-2.5"><Phone p={r.platform || 'unknown'} /></td>
+                  <td className="px-5 py-2.5">{r.name ? <>{r.name}{r.team ? <Team /> : null}</> : <span className="text-ink/45">Guest (no account)</span>}</td>
+                </tr>
+              )) : <tr><td colSpan={5} className="px-5 py-4 text-ink/50">No phone allowed notifications in this period yet.</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+    </>
+  );
+}
 function Tabs({ tab }) {
   return (
     <nav aria-label="Notifications sections" className="flex gap-1 border-b border-ink/10">
@@ -187,7 +278,24 @@ function Tabs({ tab }) {
 
 export default async function NotificationsPage({ searchParams }) {
   const cc = activeCountry();
-  const tab = ['send', 'settings'].includes(searchParams?.tab) ? searchParams.tab : 'overview';
+  const tab = ['send', 'settings', 'allow'].includes(searchParams?.tab) ? searchParams.tab : 'overview';
+  if (tab === 'allow') {
+    const raw = Number(searchParams?.days);
+    const range = PUSH_RANGES.includes(raw) && searchParams?.days != null ? raw : 30;
+    return (
+      <div className="max-w-[1320px] space-y-6">
+        <header className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h1 className="text-[28px] font-bold tracking-head text-ink">Notifications</h1>
+            <p className="text-[13.5px] text-ink/55 mt-0.5">New phones that allowed notifications in {NAMES[cc] || cc.toUpperCase()}: after which moment in the app (a sign-in, a saved listing, a search, using the map…) and when.</p>
+          </div>
+          <PeriodNav range={range} tab="allow" />
+        </header>
+        <Tabs tab="allow" />
+        <AllowTab cc={cc} range={range} />
+      </div>
+    );
+  }
   if (tab !== 'overview') {
     return (
       <div className="max-w-[1320px] space-y-6">
@@ -215,14 +323,7 @@ export default async function NotificationsPage({ searchParams }) {
           <h1 className="text-[28px] font-bold tracking-head text-ink">Notifications</h1>
           <p className="text-[13.5px] text-ink/55 mt-0.5">Notifications sent to the Casa-Libre app (iPhone and Android) in {NAMES[cc] || cc.toUpperCase()}: which kinds, how often, and who got them.</p>
         </div>
-        <nav aria-label="Period" className="inline-flex rounded-full border border-ink/15 bg-white p-1">
-          {PUSH_RANGES.map((n) => (
-            <Link key={n} href={`/notifications?days=${n}`} aria-current={n === range ? 'page' : undefined}
-              className={`px-3.5 py-1.5 rounded-full text-[12.5px] font-medium ${n === range ? 'bg-ink text-paper' : 'text-ink/65 hover:bg-ink/5'}`}>
-              {n ? `${n} days` : 'All time'}
-            </Link>
-          ))}
-        </nav>
+        <PeriodNav range={range} />
       </header>
       <Tabs tab="overview" />
 

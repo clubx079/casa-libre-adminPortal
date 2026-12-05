@@ -136,9 +136,9 @@ describe('totals, outstanding, months', () => {
     expect(filterLedger(rows, { q: 'casalimpia' }).length).toBe(1);
   });
   it('CSV has every column', () => {
-    const csv = toCsv([man({ notes: 'Invoice "12", paid cash' })]).split('\n');
+    const csv = toCsv([man({ notes: 'Invoice "12", paid cash' })], NOW).split('\n');
     expect(csv[0]).toBe('source,customer,email,product_type,package,amount_usd,billing,start,renewal_or_end,status,listing,linked_ad,card,failure_reason,notes,id');
-    expect(csv[1]).toContain('manual,CasaLimpia,,Partner ad,Sidebar,100,monthly,2026-09-15,2026-10-15,paid');   // running monthly → next renewal
+    expect(csv[1]).toContain('manual,CasaLimpia,,Partner ad,Sidebar,100,monthly,2026-09-15,2026-12-15,paid');   // running monthly → next renewal after NOW (Dec 5)
     expect(csv[1]).toContain('"Invoice ""12"", paid cash"');
   });
 });

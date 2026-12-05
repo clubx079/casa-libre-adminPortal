@@ -231,9 +231,8 @@ function LiveNow({ d, f, store }) {
   const iosHere = !s ? null : f.ccs.reduce((n, c) => n + (Number(terr[c.toUpperCase()]) || 0), 0);
   const split = f.os === 'all';
   return (
-    <Card title="Right now" sub={`The current state of every phone with the app in ${f.place}${f.os !== 'all' ? ` (${PHONE[f.os]} only)` : ''} — each phone counted once, in the one state it is in today (ON + not allowed yet + OFF = phones with the app). Not added up over time. Team phones left out.`}>
-      <div className="p-5 grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-4">
-        <Metric label="Phones that opened the app" value={t.phones} sub={`${split ? `${fmt(t.ios)} iPhone · ${fmt(t.android)} Android · ` : ''}${f.place}, last 12 months`} />
+    <Card title="Right now" sub={`The current state of every phone with the app in ${f.place}${f.os !== 'all' ? ` (${PHONE[f.os]} only)` : ''}${f.days ? ` used in the last ${f.days} days` : ''} — each phone counted once, in the one state it is in today (ON + not allowed yet + OFF = phones with the app). Not added up over time. Team phones left out.`}>
+      <div className="p-5 grid grid-cols-2 sm:grid-cols-4 gap-4">
         <Metric label="Notifications ON" value={t.on} sub={`${pct(t.on, t.phones)}${split ? ` · ${fmt(t.onIos)} iPhone · ${fmt(t.onAndroid)} Android` : ''}${t.onQuiet ? ` · ${fmt(t.onQuiet)} of them quiet (iPhone: no banner or sound)` : ''}`} />
         <Metric label="Not allowed yet" value={t.notYet} sub={`${pct(t.notYet, t.phones)}${t.saidNo ? ` · ${fmt(t.saidNo)} of them said no` : ''}`} />
         <Metric label="Turned them OFF" value={t.turnedOff} sub={`${fmt(t.offSettings)} in phone settings · ${fmt(t.offApp)} in the app${t.offOld ? ` · ${fmt(t.offOld)} before Dec 6 (where not recorded)` : ''}`} />
@@ -244,7 +243,7 @@ function LiveNow({ d, f, store }) {
         {wantIos ? <Metric label={`iPhone downloads in ${f.place}`} value={iosHere} sub="App Store, 12 months (Google Play doesn’t split by country here)" /> : null}
         {wantAndroid ? <Metric label="Android phones with the app installed now" value={s?.androidActive ?? null} sub="Google Play, every country (Apple gives no such number)" /> : null}
       </div>
-      <p className="px-5 pb-4 text-[11.5px] text-ink/45">Why fewer phones than downloads: a phone counts here once it opened the app in its country (the app’s own “opened” report). Downloads also count re-downloads and installs never opened. Store downloads are for every country — the stores don’t give them per country, except iPhone.{s?.errors?.length ? ` · ${s.errors.join(' · ')}` : ''}</p>
+      <p className="px-5 pb-4 text-[11.5px] text-ink/45">Why ON + not allowed yet + OFF is fewer than downloads: a phone counts here once it opened the app in its country (the app’s own “opened” report). Downloads also count re-downloads and installs never opened. Store downloads are for every country — the stores don’t give them per country, except iPhone.{s?.errors?.length ? ` · ${s.errors.join(' · ')}` : ''}</p>
       {d.note ? <p className="px-5 pb-4 text-[12px] text-ink/50">App opens (PostHog) couldn&apos;t load: {d.note}. Phones are counted from notification sign-ups only.</p> : null}
       {d.errors?.length ? <p className="px-5 pb-4 text-[12px]" style={{ color: '#8A2B16' }}>Couldn&apos;t load: {d.errors.join(' · ')}</p> : null}
     </Card>
@@ -326,7 +325,7 @@ async function AllowTab({ f, range, st = 'all' }) {
   const platform = f.os === 'all' ? null : f.os;
   await Promise.all([
     asksFor(f.ccs, range, { platform }).then((x) => { d = x; }).catch((e) => { err = String(e?.message || e).slice(0, 200); }),
-    phonesForMany(f.ccs, { platform }).then((x) => { ph = x; }).catch((e) => { phErr = String(e?.message || e).slice(0, 200); }),
+    phonesForMany(f.ccs, { platform, days: range }).then((x) => { ph = x; }).catch((e) => { phErr = String(e?.message || e).slice(0, 200); }),
     storeTotals().then((x) => { store = x; }).catch(() => {}),
   ]);
   const cc = f.ccs[0];
@@ -450,19 +449,20 @@ export default async function NotificationsPage({ searchParams }) {
   const tab = ['send', 'settings', 'allow'].includes(searchParams?.tab) ? searchParams.tab : 'overview';
   if (tab === 'allow') {
     const raw = Number(searchParams?.days);
-    const range = PUSH_RANGES.includes(raw) && searchParams?.days != null ? raw : 30;
+    // All time by default here (every phone); a period = only phones used in it (owner 2026-12-06)
+    const range = PUSH_RANGES.includes(raw) && searchParams?.days != null ? raw : 0;
     // all countries by default; ?cc=py|bo|… and ?os=ios|android filter everything (owner 2026-12-06)
     const countries = pushCountries();
     const ccSel = countries.includes(searchParams?.cc) ? searchParams.cc : 'all';
     const os = ['ios', 'android'].includes(searchParams?.os) ? searchParams.os : 'all';
     const st = STATUS_FILTERS.some(([k]) => k === searchParams?.st) ? searchParams.st : 'all';
-    const cur = { days: range !== 30 ? String(range) : null, cc: ccSel === 'all' ? null : ccSel, os: os === 'all' ? null : os, st: st === 'all' ? null : st };
+    const cur = { days: range ? String(range) : null, cc: ccSel === 'all' ? null : ccSel, os: os === 'all' ? null : os, st: st === 'all' ? null : st };
     const qs = (over = {}) => {
       const p = new URLSearchParams({ tab: 'allow' });
       for (const [k, v] of Object.entries({ ...cur, ...over })) if (v != null && v !== '') p.set(k, v);
       return `/notifications?${p.toString()}`;
     };
-    const f = { ccs: ccSel === 'all' ? countries : [ccSel], ccSel, os, active: cc, qs, place: ccSel === 'all' ? 'all countries' : (NAMES[ccSel] || ccSel.toUpperCase()) };
+    const f = { ccs: ccSel === 'all' ? countries : [ccSel], ccSel, os, days: range, active: cc, qs, place: ccSel === 'all' ? 'all countries' : (NAMES[ccSel] || ccSel.toUpperCase()) };
     return (
       <div className="max-w-[1320px] space-y-6">
         <header className="flex flex-wrap items-end justify-between gap-4">
@@ -470,7 +470,7 @@ export default async function NotificationsPage({ searchParams }) {
             <h1 className="text-[28px] font-bold tracking-head text-ink">Notifications</h1>
             <p className="text-[13.5px] text-ink/55 mt-0.5">Every phone with the app in {f.place}{os !== 'all' ? ` (${PHONE[os]})` : ''}: notifications ON or OFF right now and why, and everything each phone did — then which moments in the app get phones to allow them.</p>
           </div>
-          <PeriodNav range={range} tab="allow" href={(n) => qs({ days: n === 30 ? null : String(n) })} />
+          <PeriodNav range={range} tab="allow" href={(n) => qs({ days: n ? String(n) : null })} />
         </header>
         <Tabs tab="allow" />
         <AllowFilters f={f} countries={countries} />

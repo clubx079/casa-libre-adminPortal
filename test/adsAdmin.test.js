@@ -133,7 +133,7 @@ describe('page access', () => {
     expect(canOpenPath({ role: 'admin', access: { preset: 'custom', pages: ['ads'] } }, '/api/ads/upload')).toBe(true);
   });
   it('the copied website rules match the buyer portal file when it is next to this repo', () => {
-    const buyer = 'L:/wt-partner-ad/lib/ads/core.js';
+    const buyer = 'L:/wt-ads-live-buyer/lib/ads/core.js';   // the website worktree that ships to main
     if (!fs.existsSync(buyer)) return;
     const strip = (s) => s.replace(/\r/g, '').split('\n').filter((l) => !l.startsWith('// COPY of') && !l.startsWith('// whether an ad is showing')).join('\n');
     expect(strip(fs.readFileSync('lib/adsCore.js', 'utf8'))).toBe(strip(fs.readFileSync(buyer, 'utf8')));
@@ -289,5 +289,19 @@ describe('ads: email campaign source', () => {
     ]);
     expect(s.email).toMatchObject({ clicks: 2, site: 2, sitePeople: 1, views: 0 });
     expect(s.web).toMatchObject({ views: 1, clicks: 0 });
+  });
+});
+
+describe('ad reach — messy place fields (2026-12-05, CasaLimpia on Asunción listings)', () => {
+  it('counts barrio-as-city Asunción listings, "Barrio, City" and D.C. under Asunción', async () => {
+    const { placeOfRow, areaOptions, reachCount } = await import('../lib/adsAdmin.js');
+    expect(placeOfRow({ city: 'Recoleta', province: 'Asunción' })).toEqual({ city: 'Asunción', barrio: 'Recoleta' });
+    expect(placeOfRow({ city: 'Mburucuyá, Asunción' })).toEqual({ city: 'Asunción', barrio: 'Mburucuyá' });
+    expect(placeOfRow({ city: 'Asunción D.c' })).toEqual({ city: 'Asunción', barrio: '' });
+    expect(placeOfRow({ city: 'Luque', province: 'Central' })).toEqual({ city: 'Luque', barrio: '' });
+    const areas = areaOptions([{ city: 'Asunción' }, { city: 'Recoleta', province: 'Asunción' }, { city: 'Villa Morra', province: 'Asunción', neighborhood: 'Villa Morra' }, { city: 'Luque', province: 'Central' }, { city: 'Encarnación', province: 'Itapúa' }]);
+    const r = reachCount({ target_mode: 'areas', target_areas: [{ city: 'Asunción', barrio: '' }, { city: 'Luque', barrio: '' }] }, areas);
+    expect(r.listings).toBe(4);
+    expect(r.total).toBe(5);
   });
 });

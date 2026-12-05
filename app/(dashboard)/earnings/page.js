@@ -7,16 +7,17 @@
 // Top: revenue for the period (vs the previous one), outstanding (pending + overdue), monthly
 // recurring, failed / abandoned checkouts, month-by-month by product type, breakdown by type.
 // Ledger: customer, product / package, amount, monthly or one-time, start, renewal / end, status;
-// filters (period, type, status, source, search), CSV export; Add / Edit / Cancel / Delete for
-// manual entries. lib/earnings.js does the maths (rules in REVENUE_RULES, shown in the tooltip).
+// filters (period, type, status, source, search), CSV export. Read-only (owner 2026-12-06: no
+// adding by hand here — the /api/earnings/items backend stays). A Stripe-linked plan (e.g. a
+// partner's monthly fee) isn't listed itself: its Stripe payments are, with the plan's billing and
+// next renewal. lib/earnings.js does the maths (rules in REVENUE_RULES, shown in the tooltip).
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { T, CARD, PageHeader, Banner, Pill, inputCls, btnPrimary, btnSecondary, fmtDate } from '@/components/automations/ui';
-import { Field, useToast, Toast } from '@/components/ads/ui';
-import { useDialog } from '@/components/Dialog';
+import { T, CARD, PageHeader, Banner, Pill, btnSecondary, fmtDate } from '@/components/automations/ui';
+import { useToast, Toast } from '@/components/ads/ui';
 import {
-  PRODUCT_TYPES, ITEM_STATUSES, STATUS_LABEL, BILLING_LABEL, REVENUE_RULES, MIGRATION_FILE,
-  periodRange, previousRange, totals, monthSeries, filterLedger, change, toCsv, chartType, typeOrder, validateItem, isOwed,
-  revenueSources, SOURCES, nextRenewal,
+  PRODUCT_TYPES, STATUS_LABEL, BILLING_LABEL, REVENUE_RULES, MIGRATION_FILE,
+  periodRange, previousRange, totals, monthSeries, filterLedger, change, toCsv, chartType, typeOrder, isOwed, isStripePlan,
+  revenueSources, nextRenewal,
 } from '@/lib/earnings';
 
 const usd = (n) => `US$${Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: Number.isInteger(Number(n)) ? 0 : 2, maximumFractionDigits: 2 })}`;
@@ -29,11 +30,6 @@ const colorOf = (t) => TYPE_COLOR[chartType(t)];
 const PERIODS = [['12m', 'Last 12 months'], ['month', 'This month'], ['last_month', 'Last month'], ['30d', 'Last 30 days'], ['90d', 'Last 90 days'], ['year', 'This year'], ['all', 'All time'], ['custom', 'Custom dates']];
 const STATUS_FILTERS = [['visible', 'All (hide abandoned)'], ['all', 'All statuses'], ['paid', 'Paid'], ['owed', 'Pending + overdue'], ['pending', 'Pending'], ['overdue', 'Overdue'], ['failed', 'Failed'], ['abandoned', 'Abandoned'], ['cancelled', 'Cancelled']];
 const STATUS_TONE = { paid: 'success', pending: 'info', overdue: 'warning', failed: 'danger', abandoned: 'neutral', cancelled: 'neutral' };
-const ERR = {
-  customer: 'Who pays? (customer or advertiser)', product_type: 'Pick or type a product type.', amount_usd: 'Amount in US$, more than 0.',
-  billing: 'Monthly or one-time?', start_date: 'Pick the start date.', end_date: 'The renewal / end date can’t be before the start.',
-  status: 'Pick a status.', ad_campaign_id: 'That ad isn’t in this country any more.', stripe_customer: 'A Stripe customer id (cus_…) or the email they pay with.',
-};
 const monthLabel = (key, long = false) => {
   try { return new Date(`${key}-01T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', ...(long ? { year: 'numeric' } : {}), timeZone: 'UTC' }); } catch { return key; }
 };
@@ -43,7 +39,6 @@ const fmtDay = (v) => {
   if (String(v).length <= 10) return new Date(`${v}T12:00:00Z`).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' });
   return fmtDate(v);
 };
-const todayStr = () => new Date().toISOString().slice(0, 10);
 
 function Select({ value, onChange, options, testid }) {
   return (
@@ -192,18 +187,6 @@ function Bar({ name, value, total, shade }) {
   );
 }
 
-const EMPTY = { customer: '', product_type: 'Partner ad', custom_type: '', package: '', amount_usd: '', billing: 'monthly', start_date: '', end_date: '', status: 'pending', ad_campaign_id: '', notes: '', stripe_customer: '' };
-const toForm = (r) => {
-  const known = PRODUCT_TYPES.includes(r.product_type);
-  return {
-    ...EMPTY, customer: r.customer || '', product_type: known ? r.product_type : '__custom', custom_type: known ? '' : r.product_type,
-    package: r.package || '', amount_usd: String(r.amount_usd ?? ''), billing: r.billing, start_date: r.start || '', end_date: r.end || '',
-    status: r.stored_status || 'pending', ad_campaign_id: r.ad_campaign_id || '', notes: r.notes || '', stripe_customer: r.stripe_customer || '',
-  };
-};
-const fromForm = ({ custom_type, ...f }) => ({ ...f, product_type: f.product_type === '__custom' ? custom_type : f.product_type, end_date: f.end_date || null, ad_campaign_id: f.ad_campaign_id || null });
-
-// Add / edit a manual revenue entry.
 // Every revenue source, also at US$0 (owner 2026-12-05). Partner ads: one line per company.
 const billingText = (b) => (!b || !b.length ? '—' : b.map((x) => BILLING_LABEL[x] || x).join(' / '));
 // Top: one plain block per source — name + total earned in the period. Click → its details below.
@@ -229,7 +212,7 @@ function Sources({ sources, periodLabel }) {
 
 // Below: the details of every source — price, billing, how it comes in, sales, owed; Partner
 // ads with one line per company (fee, monthly / one-time, status, since).
-function SourceDetails({ sources, canWrite, onAdd }) {
+function SourceDetails({ sources }) {
   const th = 'py-2 pr-3 font-medium';
   return (
     <div className="rounded-[14px] p-5" style={CARD} data-testid="earn-source-details">
@@ -238,18 +221,16 @@ function SourceDetails({ sources, canWrite, onAdd }) {
         <table className="w-full text-[13px]" style={{ minWidth: 900 }}>
           <thead><tr className="text-left" style={{ color: T.textMuted }}>
             <th className={th}>Source</th><th className={th}>Price</th><th className={th}>Billing</th><th className={th}>How it comes in</th>
-            <th className={`${th} text-right`}>Sales</th><th className={`${th} text-right`}>Earned</th><th className={`${th} text-right`}>Owed</th><th className="py-2 font-medium"><span className="sr-only">Add</span></th>
+            <th className={`${th} text-right`}>Sales</th><th className={`${th} text-right`}>Earned</th><th className={`${th} text-right`}>Owed</th>
           </tr></thead>
-          <tbody>{sources.map((s) => <DetailRows key={s.key} s={s} canWrite={canWrite} onAdd={onAdd} />)}</tbody>
+          <tbody>{sources.map((s) => <DetailRows key={s.key} s={s} />)}</tbody>
         </table>
       </div>
     </div>
   );
 }
-function DetailRows({ s, canWrite, onAdd }) {
+function DetailRows({ s }) {
   const muted = { color: T.textMuted };
-  const def = SOURCES.find((x) => x.key === s.key);
-  const addBtn = (prefill, label = '+ Add') => (canWrite ? <button type="button" className="text-[12px] font-semibold underline whitespace-nowrap" onClick={() => onAdd(prefill)}>{label}</button> : null);
   return (
     <>
       <tr id={`src-detail-${s.key}`} className="border-t align-top" style={{ borderColor: T.borderLight }}>
@@ -263,7 +244,6 @@ function DetailRows({ s, canWrite, onAdd }) {
         <td className="py-2.5 pr-3 text-right tabular-nums">{s.sales}</td>
         <td className="py-2.5 pr-3 text-right tabular-nums font-semibold">{usd(s.revenue)}</td>
         <td className="py-2.5 pr-3 text-right tabular-nums" style={{ color: s.owed ? T.warning : T.textMuted }}>{s.owed ? usd(s.owed) : '—'}</td>
-        <td className="py-2.5 text-right">{s.via === 'manual' && !s.perAd ? addBtn({ product_type: def.type, billing: s.key === 'pro' ? 'monthly' : 'one_time' }) : null}</td>
       </tr>
       {s.perAd && (s.lines.length ? s.lines.map((l, i) => (
         <tr key={`${l.adId || l.company}-${i}`} className="align-top" style={{ background: T.bgSurface }} data-testid="src-ad-line">
@@ -274,128 +254,20 @@ function DetailRows({ s, canWrite, onAdd }) {
           <td className="py-2 pr-3 tabular-nums whitespace-nowrap font-semibold">{l.amount != null ? <>{usd(l.amount)}{l.billing === 'monthly' && <span className="font-normal" style={muted}> /mo</span>}</> : <span className="font-normal" style={{ color: T.warning }}>No fee entered</span>}</td>
           <td className="py-2 pr-3 whitespace-nowrap">{l.billing === 'monthly' ? 'Monthly' : l.billing ? 'One-time' : <span style={muted}>—</span>}</td>
           <td className="py-2 pr-3 text-[12px]" style={{ color: T.textSecondary }}>
-            {l.status ? <><Pill tone={STATUS_TONE[l.status] || 'neutral'}>{STATUS_LABEL[l.status] || l.status}</Pill>{l.start ? <span className="ml-2">since {fmtDay(l.start)}{l.end ? ` · until ${fmtDay(l.end)}` : ''}</span> : null}</> : 'Enter what this company pays to count it here.'}
-            {l.stripe ? <div className="text-[11px] mt-1" style={muted}>Stripe: {l.stripe}{l.last_paid ? ` · last payment ${fmtDay(l.last_paid)}` : ' · no payment yet'}{l.payments ? ` · ${l.payments} payment${l.payments === 1 ? '' : 's'}` : ''}</div> : l.amount != null ? <div className="text-[11px] mt-1" style={muted}>Not linked to Stripe — Edit the entry to link it.</div> : null}
+            {l.status ? <><Pill tone={STATUS_TONE[l.status] || 'neutral'}>{STATUS_LABEL[l.status] || l.status}</Pill>{l.start ? <span className="ml-2">since {fmtDay(l.start)}{l.end ? ` · until ${fmtDay(l.end)}` : ''}</span> : null}</> : 'No fee recorded yet.'}
+            {l.stripe ? <div className="text-[11px] mt-1" style={muted}>Stripe: {l.stripe}{l.last_paid ? ` · last payment ${fmtDay(l.last_paid)}` : ' · no payment yet'}{l.payments ? ` · ${l.payments} payment${l.payments === 1 ? '' : 's'}` : ''}</div> : null}
           </td>
           <td className="py-2 pr-3 text-right tabular-nums" style={muted}>{l.entries || '—'}</td>
           <td className="py-2 pr-3 text-right tabular-nums">{usd(l.revenue)}</td>
           <td className="py-2 pr-3 text-right tabular-nums" style={{ color: l.owed ? T.warning : T.textMuted }}>{l.owed ? usd(l.owed) : '—'}</td>
-          <td className="py-2 text-right">{l.amount == null ? addBtn({ product_type: 'Partner ad', billing: 'monthly', customer: l.company, ad_campaign_id: l.adId || '' }, '+ Add fee') : null}</td>
         </tr>
       )) : (
-        <tr style={{ background: T.bgSurface }}><td colSpan={8} className="py-2 pl-5 text-[12px]" style={muted}>No partner ads in this country yet. {addBtn({ product_type: 'Partner ad', billing: 'monthly' }, '+ Add a partner’s fee')}</td></tr>
+        <tr style={{ background: T.bgSurface }}><td colSpan={7} className="py-2 pl-5 text-[12px]" style={muted}>No partner ads in this country yet.</td></tr>
       ))}
     </>
   );
 }
 
-// Stripe link field (migration 019): a cus_… id or the email they pay with; with the read key set,
-// the account's recent paying customers are offered to pick from.
-function StripeField({ form, setForm, bad, err, stripe }) {
-  const [list, setList] = useState([]);
-  useEffect(() => {
-    if (!stripe?.configured) return;
-    fetch('/api/earnings/stripe-customers', { cache: 'no-store' }).then((r) => r.json()).then((j) => setList(j.customers || [])).catch(() => {});
-  }, [stripe?.configured]);
-  if (!stripe?.ready) return null;
-  return (
-    <Field label="Stripe customer (optional)" help={stripe.configured ? 'Linked → every payment this customer makes in Stripe is added here by itself, and the entry shows Paid while the month is covered.' : 'Stripe isn’t connected yet (STRIPE_REVENUE_KEY). You can still save the link; payments start coming in once it is.'}>
-      <input className={inputCls} style={bad('stripe_customer')} value={form.stripe_customer} onChange={(e) => setForm((f) => ({ ...f, stripe_customer: e.target.value.trim() }))} placeholder="cus_… or billing@company.com" list="earn-stripe-list" />
-      <datalist id="earn-stripe-list">{list.map((c) => <option key={c.ref} value={c.ref}>{[c.name, c.email, `${c.currency} ${c.last_amount}`, c.last_date].filter(Boolean).join(' · ')}</option>)}</datalist>
-      {err('stripe_customer')}
-    </Field>
-  );
-}
-
-function ItemForm({ form, setForm, errors, ads, busy, isNew, onSave, onCancel, stripe }) {
-  const set = (k) => (e) => { const val = e.target.value; setForm((f) => ({ ...f, [k]: val })); };
-  const bad = (k) => (errors.includes(k) ? { borderColor: T.danger, boxShadow: `0 0 0 1px ${T.danger}` } : undefined);
-  const err = (k) => (errors.includes(k) ? <span className="block text-[12px] mt-1" style={{ color: T.danger }}>{ERR[k]}</span> : null);
-  const pickAd = (id) => setForm((f) => {
-    const ad = ads.find((a) => a.id === id);
-    if (!ad) return { ...f, ad_campaign_id: id };
-    return { ...f, ad_campaign_id: id, customer: f.customer.trim() ? f.customer : (ad.advertiser || ''), product_type: isNew && f.product_type !== '__custom' ? 'Partner ad' : f.product_type };
-  });
-  const advertisers = [...new Set(ads.map((a) => a.advertiser).filter(Boolean))];
-  return (
-    <section className="rounded-[14px] bg-white" style={{ ...CARD, outline: `2px solid ${T.primary}` }} data-testid="earn-form">
-      <div className="px-5 py-3 border-b" style={{ borderColor: T.borderLight }}>
-        <h3 className="text-[14px] font-bold" style={{ color: T.textPrimary }}>{isNew ? 'Add revenue' : 'Edit revenue'}</h3>
-        <p className="text-[12px] mt-0.5" style={{ color: T.textSecondary }}>For money that doesn’t come through card checkout: partner ads, developer packages, bulk portfolios, Pro subscriptions, anything else. Card payments for featured and paid listings are added automatically.</p>
-      </div>
-      <div className="p-5 grid gap-4 md:grid-cols-2">
-        <Field label="Customer / advertiser">
-          <input className={inputCls} style={bad('customer')} value={form.customer} onChange={set('customer')} list="earn-advertisers" placeholder="Company or person who pays" maxLength={200} />
-          <datalist id="earn-advertisers">{advertisers.map((a) => <option key={a} value={a} />)}</datalist>
-          {err('customer')}
-        </Field>
-        <Field label="Linked ad (optional)" help={ads.length ? 'The partner’s ad in Ads → Settings, this country.' : 'No ads in this country.'}>
-          <select className={inputCls} style={bad('ad_campaign_id')} value={form.ad_campaign_id} onChange={(e) => pickAd(e.target.value)} disabled={!ads.length}>
-            <option value="">No linked ad</option>
-            {ads.map((a) => <option key={a.id} value={a.id}>{a.advertiser} — {a.name}{a.status && a.status !== 'active' ? ` (${a.status})` : ''}</option>)}
-          </select>
-          {err('ad_campaign_id')}
-        </Field>
-        <StripeField form={form} setForm={setForm} bad={bad} err={err} stripe={stripe} />
-        <Field label="Product type">
-          <select className={inputCls} style={bad('product_type')} value={form.product_type} onChange={set('product_type')}>
-            {PRODUCT_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
-            <option value="__custom">Custom type…</option>
-          </select>
-          {form.product_type === '__custom' && <input className={`${inputCls} mt-2`} style={bad('product_type')} value={form.custom_type} onChange={set('custom_type')} placeholder="e.g. Photo shoot" maxLength={60} />}
-          {err('product_type')}
-        </Field>
-        <Field label="Package (optional)" help="e.g. Sidebar + mobile, Gold, 300 listings">
-          <input className={inputCls} value={form.package} onChange={set('package')} maxLength={120} />
-        </Field>
-        <Field label="Amount (US$)" help={form.billing === 'monthly' ? 'Per month.' : 'Once.'}>
-          <input className={inputCls} style={bad('amount_usd')} value={form.amount_usd} onChange={set('amount_usd')} inputMode="decimal" placeholder="0.00" />
-          {err('amount_usd')}
-        </Field>
-        <div>
-          <span className="block text-[12.5px] font-semibold mb-1" style={{ color: T.textPrimary }}>Billing</span>
-          <div className="flex flex-wrap gap-5 py-2.5">
-            {[['monthly', 'Recurring (monthly)'], ['one_time', 'One-time']].map(([val, l]) => (
-              <label key={val} className="flex items-center gap-2 text-[13px] cursor-pointer" style={{ color: T.textBody }}>
-                <input type="radio" name="earn-billing" checked={form.billing === val} onChange={() => setForm((f) => ({ ...f, billing: val }))} />{l}
-              </label>
-            ))}
-          </div>
-          {err('billing')}
-        </div>
-        <Field label="Start date">
-          <input type="date" className={inputCls} style={bad('start_date')} value={form.start_date} onChange={set('start_date')} />
-          {err('start_date')}
-        </Field>
-        <Field label={form.billing === 'monthly' ? 'Renewal / end date (optional)' : 'End date (optional)'}
-          help={form.billing === 'monthly' ? 'Blank = runs until changed. Months count up to (not including) this date; a pending entry turns overdue after it.' : 'e.g. when a package’s exposure ends.'}>
-          <input type="date" className={inputCls} style={bad('end_date')} value={form.end_date} onChange={set('end_date')} min={form.start_date || undefined} />
-          {err('end_date')}
-        </Field>
-        <Field label="Payment status" help="Pending past its due date shows as Overdue automatically.">
-          <select className={inputCls} style={bad('status')} value={form.status} onChange={set('status')}>
-            {ITEM_STATUSES.map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
-          </select>
-          {err('status')}
-        </Field>
-        <Field label="Notes (optional)">
-          <textarea className={inputCls} rows={2} value={form.notes} onChange={set('notes')} maxLength={2000} placeholder="Invoice number, how they paid…" />
-        </Field>
-      </div>
-      <div className="px-5 pb-5 flex gap-2">
-        <button type="button" className={btnPrimary} onClick={onSave} disabled={busy} data-testid="earn-save">{busy ? 'Saving…' : isNew ? 'Add revenue' : 'Save changes'}</button>
-        <button type="button" className={btnSecondary} style={{ borderColor: T.borderLight }} onClick={onCancel} disabled={busy}>Close</button>
-      </div>
-    </section>
-  );
-}
-
-async function call(url, method, body) {
-  const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) { const e = new Error(j.error || `HTTP ${r.status}`); e.data = j; throw e; }
-  return j;
-}
 
 export default function EarningsPage() {
   const [data, setData] = useState(null);
@@ -407,12 +279,8 @@ export default function EarningsPage() {
   const [source, setSource] = useState('all');
   const [q, setQ] = useState('');
   const [pageN, setPageN] = useState(0);
-  const [editing, setEditing] = useState(null);   // null | 'new' | row id
-  const [form, setForm] = useState(EMPTY);
-  const [errors, setErrors] = useState([]);
   const [busy, setBusy] = useState(false);
   const [toast, show] = useToast();
-  const { dialog, confirm } = useDialog();
 
   const load = useCallback(async () => {
     try {
@@ -433,7 +301,8 @@ export default function EarningsPage() {
       t: totals(base, range, now), p: prev ? totals(base, prev, now) : null,
       sources: revenueSources(data.rows, data.ads || [], range, now).map((x) => ({ ...x, perAd: x.key === 'ads' })),
       months: monthSeries(base, range, now),
-      list: filterLedger(base, { ...range, status, q }),
+      // a Stripe-linked plan isn't a payment — its Stripe payments are listed instead (owner 2026-12-06)
+      list: filterLedger(base, { ...range, status, q }).filter((r) => !isStripePlan(r)),
       types: typeOrder([...PRODUCT_TYPES, ...data.rows.map((r) => r.product_type)]),
     };
   }, [data, period, custom, type, status, source, q]);
@@ -445,27 +314,20 @@ export default function EarningsPage() {
   const pages = Math.max(1, Math.ceil(v.list.length / PER));
   const shown = v.list.slice(pageN * PER, pageN * PER + PER);
   const country = COUNTRY_NAME[data.country] || String(data.country || '').toUpperCase();
-  const canWrite = !!data.canEdit && !!data.manualReady;
+  const canSync = !!data.canEdit && !!data.manualReady && !!data.stripe?.ready && !!data.stripe?.configured;
+  // Stripe payment rows show their plan's billing, and the newest one its next renewal.
+  const plans = new Map(data.rows.filter(isStripePlan).map((r) => [r.id, r]));
+  const newest = new Map();
+  for (const r of data.rows) if (r.parent_id && r.stripe_ref && plans.has(r.parent_id) && !(newest.get(r.parent_id)?.start >= r.start)) newest.set(r.parent_id, r);
+  const planOf = (r) => (r.parent_id ? plans.get(r.parent_id) : null);
+  const billingOf = (r) => planOf(r)?.billing || r.billing;
+  const renewOf = (r) => { const pl = planOf(r); return pl ? (newest.get(pl.id)?.id === r.id ? nextRenewal(pl) : null) : nextRenewal(r); };
   const typeTotal = Object.values(t.byType).reduce((s, x) => s + x, 0);
 
   const download = () => {
     const blob = new Blob([toCsv(v.list)], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `casa-libre-revenue-${data.country}-${period}.csv`; a.click(); URL.revokeObjectURL(a.href);
   };
-  const open = (row) => {
-    setEditing(row ? row.id : 'new');
-    setForm(row ? toForm(row) : { ...EMPTY, start_date: todayStr() });
-    setErrors([]);
-    setTimeout(() => window.scrollTo({ top: 0, behavior: 'smooth' }), 30);
-  };
-  // from the sources table: a new entry with the source (and, for an ad, the company) filled in
-  const openWith = (prefill) => {
-    setEditing('new');
-    setForm({ ...EMPTY, start_date: todayStr(), ...prefill });
-    setErrors([]);
-    setTimeout(() => window.scrollTo({ top: 0, behavior: 'smooth' }), 30);
-  };
-  const close = () => { setEditing(null); setErrors([]); };
   const syncNow = async () => {
     setBusy('sync');
     try {
@@ -475,55 +337,20 @@ export default function EarningsPage() {
       await load();
     } finally { setBusy(false); }
   };
-  const save = async () => {
-    const body = fromForm(form);
-    if (!data.stripe?.ready) delete body.stripe_customer;   // migration 019 not run in this country
-    const local = validateItem(body).errors;
-    if (local.length) { setErrors(local); show('Check the highlighted fields.', 'error'); return; }
-    setBusy(true);
-    try {
-      if (editing === 'new') await call('/api/earnings/items', 'POST', body);
-      else await call(`/api/earnings/items/${editing}`, 'PATCH', body);
-      show(editing === 'new' ? 'Revenue added.' : 'Saved.');
-      close(); load();
-    } catch (e) {
-      setErrors(e.data?.errors || []);
-      show(e.data?.errors?.length ? 'Check the highlighted fields.' : e.message === 'migration_pending' ? `Run ${MIGRATION_FILE} first.` : `Could not save: ${e.message}`, 'error');
-    } finally { setBusy(false); }
-  };
-  const cancelItem = async (r) => {
-    if (!(await confirm({ title: `Cancel “${r.customer}”?`, message: 'It stays in the list as Cancelled and stops counting as revenue or as owed. To keep months already paid, use Edit instead: set the end date and leave it Paid.', confirmLabel: 'Cancel entry', tone: 'danger' }))) return;
-    try { await call(`/api/earnings/items/${r.id}`, 'PATCH', { status: 'cancelled' }); show('Cancelled.'); load(); } catch (e) { show(`Failed: ${e.message}`, 'error'); }
-  };
-  const deleteItem = async (r) => {
-    if (!(await confirm({ title: `Delete “${r.customer}”?`, message: 'It is removed from Earnings for good. Use Cancel to keep a record.', confirmLabel: 'Delete', tone: 'danger' }))) return;
-    try { await call(`/api/earnings/items/${r.id}`, 'DELETE'); show('Deleted.'); if (editing === r.id) close(); load(); } catch (e) { show(`Failed: ${e.message}`, 'error'); }
-  };
-
   return (
     <div className="space-y-6" data-testid="earnings-page">
       <PageHeader title="Earnings"
         sub={`${country} — every paid product in one place: featured and paid listings (card payments), partner ads, developer packages, subscriptions. In US$; switch country at the top to see another.`}
-        action={<div className="flex items-center gap-2"><RulesTip />{canWrite && data.stripe?.ready && data.stripe?.configured ? <button type="button" className={btnSecondary} onClick={syncNow} disabled={busy} data-testid="earn-stripe-sync">{busy === 'sync' ? 'Syncing…' : 'Sync with Stripe'}</button> : null}{canWrite && !editing ? <button type="button" className={btnPrimary} onClick={() => open(null)} data-testid="earn-add">+ Add revenue</button> : null}</div>} />
+        action={<div className="flex items-center gap-2"><RulesTip />{canSync ? <button type="button" className={btnSecondary} onClick={syncNow} disabled={busy} data-testid="earn-stripe-sync">{busy === 'sync' ? 'Syncing…' : 'Sync with Stripe'}</button> : null}</div>} />
 
       {err ? <Banner>{err}</Banner> : null}
-      {data.manualReady && data.stripe && (!data.stripe.ready || !data.stripe.configured) ? (
-        <Banner tone="warning">
-          <b>Stripe isn’t connected for {country} yet.</b>{' '}
-          {!data.stripe.ready ? <>Run <span className="font-mono">{data.stripe.migration}</span> on this country’s database. </> : null}
-          {!data.stripe.configured ? <>Add a read-only Stripe key as <span className="font-mono">STRIPE_REVENUE_KEY</span> in the admin’s settings. </> : null}
-          Then link a partner (Edit → Stripe customer) and their payments are added by themselves.
-        </Banner>
-      ) : null}
       {data.stripe?.errors?.length ? <Banner>Stripe: {data.stripe.errors[0]}</Banner> : null}
       {!data.manualReady ? (
         <Banner tone="warning">
           <b>Manual revenue isn’t set up in {country} yet.</b> Run <span className="font-mono">{MIGRATION_FILE}</span> (admin repo) on this country’s database in the AiroBase SQL editor, then reload.
-          Until then this page shows the automatic card payments only (featured and paid listings); partner ads, developer packages and subscriptions can’t be added.
+          Until then this page shows the automatic card payments only (featured and paid listings); partner ads, developer packages and subscriptions aren’t shown.
         </Banner>
       ) : null}
-
-      {editing ? <ItemForm form={form} setForm={setForm} errors={errors} ads={data.ads || []} busy={busy} isNew={editing === 'new'} onSave={save} onCancel={close} stripe={data.stripe} /> : null}
 
       {/* Every revenue source, on top (owner 2026-12-05) */}
       <Sources sources={v.sources} periodLabel={(PERIODS.find(([k]) => k === period) || [null, 'the period'])[1]} />
@@ -570,7 +397,7 @@ export default function EarningsPage() {
         </div>
       </div>
 
-      <SourceDetails sources={v.sources} canWrite={canWrite} onAdd={openWith} />
+      <SourceDetails sources={v.sources} />
 
       {/* Ledger */}
       <div className="rounded-[14px] p-5" style={CARD} data-testid="earn-ledger">
@@ -586,38 +413,29 @@ export default function EarningsPage() {
                 <th className="py-2 pr-3 font-medium">Customer / advertiser</th><th className="py-2 pr-3 font-medium">Product / package</th>
                 <th className="py-2 pr-3 font-medium text-right">Amount</th><th className="py-2 pr-3 font-medium">Billing</th>
                 <th className="py-2 pr-3 font-medium">Start</th><th className="py-2 pr-3 font-medium">Renewal / end</th>
-                <th className="py-2 pr-3 font-medium">Status</th><th className="py-2 font-medium"><span className="sr-only">Actions</span></th>
+                <th className="py-2 pr-3 font-medium">Status</th>
               </tr></thead>
               <tbody>
                 {shown.map((r) => (
-                  <tr key={`${r.source}${r.id}`} className="border-t align-top" style={{ borderColor: T.borderLight, background: editing === r.id ? T.bgSurface : undefined }} data-testid="earn-row">
+                  <tr key={`${r.source}${r.id}`} className="border-t align-top" style={{ borderColor: T.borderLight }} data-testid="earn-row">
                     <td className="py-2 pr-3 max-w-[220px]">
                       <div className="truncate font-medium" style={{ color: T.textPrimary }}>{r.customer}</div>
-                      <div className="text-[10.5px] truncate" style={{ color: T.textMuted }}>{r.source === 'auto' ? `Card payment${r.email && r.email !== r.customer ? ` · ${r.email}` : ''}` : r.stripe_ref ? 'Stripe payment · added automatically' : `Added by admin${r.created_by ? ` · ${r.created_by}` : ''}${r.stripe_customer ? ' · linked to Stripe' : ''}`}</div>
+                      <div className="text-[10.5px] truncate" style={{ color: T.textMuted }}>{r.source === 'auto' ? `Card payment${r.email && r.email !== r.customer ? ` · ${r.email}` : ''}` : r.stripe_ref ? 'Stripe payment · added automatically' : `Added by admin${r.created_by ? ` · ${r.created_by}` : ''}`}</div>
                     </td>
                     <td className="py-2 pr-3 max-w-[260px]">
                       <span className="inline-flex items-center gap-1.5"><span className="w-2 h-2 rounded-sm shrink-0" style={{ background: colorOf(r.product_type) }} />{r.product_type}</span>
-                      {r.package && <span style={{ color: T.textSecondary }}> · {r.package}</span>}
+                      {r.package && <span style={{ color: T.textSecondary }}> · {String(r.package).replace(/ — Stripe payment$/, '')}</span>}
                       {(r.listing || r.ad || r.notes) && <div className="text-[10.5px] truncate" style={{ color: T.textMuted }} title={r.notes || ''}>{[r.listing, r.ad && `Ad: ${r.ad}`, r.notes].filter(Boolean).join(' · ')}</div>}
                     </td>
                     <td className="py-2 pr-3 text-right tabular-nums font-semibold whitespace-nowrap">{usd(r.amount_usd)}{r.billing === 'monthly' && <span className="font-normal" style={{ color: T.textMuted }}> /mo</span>}</td>
-                    <td className="py-2 pr-3">{r.billing === 'monthly' ? <Pill tone="info">{BILLING_LABEL.monthly}</Pill> : <span className="text-[12px]" style={{ color: T.textSecondary }}>{BILLING_LABEL.one_time}</span>}</td>
+                    <td className="py-2 pr-3">{billingOf(r) === 'monthly' ? <Pill tone="info">{BILLING_LABEL.monthly}</Pill> : <span className="text-[12px]" style={{ color: T.textSecondary }}>{BILLING_LABEL.one_time}</span>}</td>
                     <td className="py-2 pr-3 whitespace-nowrap">{fmtDay(r.start)}</td>
-                    <td className="py-2 pr-3 whitespace-nowrap" style={{ color: r.end || nextRenewal(r) ? T.textBody : T.textMuted }}>{r.end ? fmtDay(r.end) : nextRenewal(r) ? `Renews ${fmtDay(nextRenewal(r))}` : '—'}</td>
+                    <td className="py-2 pr-3 whitespace-nowrap" style={{ color: r.end || renewOf(r) ? T.textBody : T.textMuted }}>{r.end ? fmtDay(r.end) : renewOf(r) ? `Renews ${fmtDay(renewOf(r))}` : '—'}</td>
                     <td className="py-2 pr-3">
                       <span title={r.failure || (r.status === 'overdue' ? 'Pending and past its due date' : r.status === 'abandoned' ? 'Checkout opened but not finished within 24 hours' : '')}>
                         <Pill tone={STATUS_TONE[r.status]}>{STATUS_LABEL[r.status]}{r.status === 'failed' && r.failure ? ` · ${r.failure}` : ''}</Pill>
                       </span>
                       {r.card && <div className="text-[10.5px] mt-1" style={{ color: T.textMuted }}>{r.card}</div>}
-                    </td>
-                    <td className="py-2 text-right whitespace-nowrap">
-                      {r.source === 'manual' && canWrite && !r.stripe_ref ? (
-                        <span className="inline-flex gap-1.5">
-                          <button type="button" className={btnSecondary} style={{ borderColor: T.borderLight }} onClick={() => open(r)}>Edit</button>
-                          {r.status !== 'cancelled' && <button type="button" className={btnSecondary} style={{ borderColor: T.borderLight }} onClick={() => cancelItem(r)}>Cancel</button>}
-                          <button type="button" className={btnSecondary} style={{ borderColor: T.borderLight, color: T.danger }} onClick={() => deleteItem(r)}>Delete</button>
-                        </span>
-                      ) : null}
                     </td>
                   </tr>
                 ))}
@@ -634,7 +452,6 @@ export default function EarningsPage() {
         )}
       </div>
       <Toast toast={toast} />
-      {dialog}
     </div>
   );
 }

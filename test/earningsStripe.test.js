@@ -86,3 +86,22 @@ describe('next renewal', async () => {
     expect(nextRenewal({ billing: 'monthly', start: '2026-12-03', status: 'cancelled' }, NOW2)).toBeNull();
   });
 });
+
+// owner 2026-12-06: the list shows the Stripe payments, not the linked plan; one Stripe account
+// (the websites' STRIPE_SECRET_KEY) for every country.
+import { isStripePlan } from '../lib/earnings.js';
+import { stripeKey, stripeConfigured } from '../lib/stripeRevenue.js';
+describe('read-only Earnings list + shared Stripe key', () => {
+  it('a Stripe-linked plan is hidden; its payments and unlinked entries are not', () => {
+    expect(isStripePlan(PLAN)).toBe(true);
+    expect(isStripePlan({ ...PLAN, stripe_customer: null })).toBe(false);
+    expect(isStripePlan({ ...PLAN, id: 'x', billing: 'one_time', stripe_customer: null, stripe_ref: 'ch_1', parent_id: 'p1' })).toBe(false);
+    expect(isStripePlan({ source: 'auto', stripe_customer: 'cus_1' })).toBe(false);
+  });
+  it('STRIPE_REVENUE_KEY first, else STRIPE_SECRET_KEY', () => {
+    expect(stripeKey({ STRIPE_REVENUE_KEY: 'rk_a', STRIPE_SECRET_KEY: 'sk_b' })).toBe('rk_a');
+    expect(stripeKey({ STRIPE_SECRET_KEY: 'sk_b' })).toBe('sk_b');
+    expect(stripeConfigured({})).toBe(false);
+    expect(stripeConfigured({ STRIPE_SECRET_KEY: 'sk_b' })).toBe(true);
+  });
+});

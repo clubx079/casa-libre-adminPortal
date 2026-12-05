@@ -199,7 +199,7 @@ async function AllowTab({ cc, range }) {
   return (
     <>
       <Card title="Phones that allowed notifications" sub={`${period}. Counted when the person says yes on the app's card (or turns the switch on in the Account tab). One phone counts once. Team accounts left out.`}>
-        <div className="p-5 grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-4">
+        <div className="p-5 grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 gap-4">
           <Metric label="New phones allowed" value={t.allowedPhones} sub={`${fmt(t.ios)} iPhone · ${fmt(t.android)} Android`} />
           <Metric label="Signed in when allowing" value={t.signedIn} sub={`${fmt(t.allowedPhones - t.signedIn)} guests`} />
           <Metric label="Phones that saw the card" value={t.shownPhones} sub={`${fmt(t.cardsShown)} times shown`} />
@@ -207,6 +207,7 @@ async function AllowTab({ cc, range }) {
           <Metric label="&quot;Ahora no&quot;" value={t.later} sub="card comes back after 3 days" />
           <Metric label="Said no on the phone" value={t.denied} sub="the system question" />
           <Metric label="Turned off in phone settings" value={t.osOff} sub={`unlinked, nothing sent to them · ${fmt(t.osOn)} turned back on`} />
+          <Metric label="Turned off in the app" value={t.appOff} sub={`Account tab switch · ${fmt(t.keptOn)} chose "Keep them on" of ${fmt(t.offAsked)} who tried`} />
         </div>
       </Card>
 
@@ -232,6 +233,31 @@ async function AllowTab({ cc, range }) {
                   <td className="px-5 py-2.5 text-right tabular-nums">{fmt(r.denied)}</td>
                 </tr>
               )) : <tr><td colSpan={6} className="px-5 py-4 text-ink/50">Nothing yet in this period.</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+
+      <Card title="Every step" sub="Each phone's notification pathway: the card shown, Not now, yes / no, the Account tab switch and its turn-off pop-up, on / off in the phone settings. The same steps are on each user's Messages & activity (Analytics → a user)." aside={<CardNote>Newest first · {fmt(d.logTotal)}{d.logTotal > d.log.length ? ` · latest ${fmt(d.log.length)} shown` : ''}</CardNote>}>
+        <div className="overflow-x-auto">
+          <table className="w-full text-[13px]">
+            <thead><tr className="border-b border-ink/10 text-[12px] text-ink/50">
+              <th scope="col" className="text-left font-medium px-5 py-2.5">When</th>
+              <th scope="col" className="text-left font-medium px-3 py-2.5">Step</th>
+              <th scope="col" className="text-left font-medium px-3 py-2.5">Where</th>
+              <th scope="col" className="text-left font-medium px-3 py-2.5">Phone</th>
+              <th scope="col" className="text-left font-medium px-5 py-2.5">Who</th>
+            </tr></thead>
+            <tbody>
+              {d.log.length ? d.log.map((r, i) => (
+                <tr key={`${r.at}-${i}`} className="border-b border-ink/5 last:border-0">
+                  <td className="px-5 py-2.5 whitespace-nowrap tabular-nums">{when(r.at, cc)}</td>
+                  <td className="px-3 py-2.5 font-medium" style={{ color: r.tone === 'good' ? '#1F6B43' : r.tone === 'bad' ? '#8A2B16' : undefined }}>{r.title}</td>
+                  <td className="px-3 py-2.5 text-ink/65">{r.detail || '—'}</td>
+                  <td className="px-3 py-2.5"><Phone p={r.platform || 'unknown'} />{r.phone ? <span className="ml-1.5 text-[11px] text-ink/40 font-mono">…{r.phone}</span> : null}</td>
+                  <td className="px-5 py-2.5">{r.name ? <>{r.name}{r.team ? <Team /> : null}</> : <span className="text-ink/45">Guest (no account)</span>}</td>
+                </tr>
+              )) : <tr><td colSpan={5} className="px-5 py-4 text-ink/50">Nothing yet in this period.</td></tr>}
             </tbody>
           </table>
         </div>

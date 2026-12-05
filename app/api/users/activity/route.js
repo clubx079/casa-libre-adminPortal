@@ -5,6 +5,9 @@
 //   • the Admin Manager (email_log 'manager' / 'manager_views' / 'open_issue')
 //   • their feedback (table feedback)
 //   • clicks on the AI's tracked links (PostHog link_click, slug 'ai', recipient = aiRef(phone))
+//   • their notification steps (push_ask_events, owner 2026-12-06): the app's card, the Account
+//     switch (and its turn-off pop-up), on / off in the phone settings — signed in, or on their
+//     phone before signing in (same app install, matched through push_tokens.install_id)
 // The person is matched by their account phone (last 8 digits, like the Inbox) and email.
 // The card merges this with /api/users/emails, /whatsapp and /paywall (lib/userTimeline.js).
 import { NextResponse } from 'next/server';
@@ -26,6 +29,15 @@ const enc = encodeURIComponent;
 const UUID = /^[0-9a-f-]{16,40}$/i;
 const SAFE_REF = /^[a-z0-9]{1,16}$/;
 const LOG_COLS = 'id,automation_id,template_key,channel,to_email,to_phone,subject,status,resend_id,relay_message_id,run_id,error,created_at';
+const INSTALL = /^[A-Za-z0-9._:-]{1,80}$/;
+// this person's notification steps: theirs + their phones' steps as a guest (nobody else's)
+async function pushSteps(select, uid) {
+  const toks = await select('push_tokens', `select=install_id&user_id=eq.${uid}&install_id=not.is.null&limit=20`).catch(() => []);
+  const inst = [...new Set(toks.map((t) => t.install_id).filter((x) => INSTALL.test(String(x || ''))))];
+  const or = [`user_id.eq.${uid}`, inst.length && `install_id.in.(${inst.map((i) => `"${i}"`).join(',')})`].filter(Boolean).map(enc).join(',');
+  const rows = await select('push_ask_events', `select=id,created_at,outcome,moment,plan,platform,app_version,install_id,user_id&or=(${or})&order=created_at.desc&limit=300`).catch(() => []);
+  return rows.filter((r) => !r.user_id || String(r.user_id) === String(uid));
+}
 const within = (p, ms, fallback) => Promise.race([p, new Promise((resolve) => setTimeout(() => resolve(fallback), ms))]);
 
 // link_click on the AI's links for this person → [{ answer, path, at, n }] (silently [] without PostHog)
@@ -63,7 +75,7 @@ export async function GET(req) {
     // email_log by their email or their number (last 8 digits, as the Inbox matches people)
     const who = [mail && `to_email.eq.${mail}`, key && `to_phone.like.%${key}`].filter(Boolean).map(enc).join(',');
     const ids = [...AI_IDS, ...MANAGER_IDS, ...REPLY_IDS].join(',');
-    const [logRows, waLinks, feedback, chat, clickRes] = await Promise.all([
+    const [logRows, waLinks, feedback, chat, clickRes, pushEvents] = await Promise.all([
       who ? select('email_log', `select=${LOG_COLS}&automation_id=in.(${ids})&or=(${who})&order=created_at.desc&limit=300`).catch(() => []) : [],
       // their WhatsApp automation rows (the WhatsApp card) → the Relay message each one is
       who ? select('email_log', `select=id,relay_message_id&channel=eq.whatsapp&relay_message_id=not.is.null&or=(${who})&order=created_at.desc&limit=300`).catch(() => []) : [],
@@ -72,6 +84,7 @@ export async function GET(req) {
         : [],
       digits.length >= 8 ? relay(mode, `/conversations/${phoneParam(digits)}/messages?limit=100`).catch((e) => ({ ok: false, status: 0, data: { error: { message: String(e?.message || e) } } })) : null,
       digits.length >= 8 ? aiClicks(digits) : { clicks: [], note: null },
+      user?.id ? pushSteps(select, user.id) : [],
     ]);
     const messages = chat?.ok ? (Array.isArray(chat.data?.data) ? chat.data.data : Array.isArray(chat.data) ? chat.data : []) : [];
     const chatNote = !digits ? 'no_phone' : chat && !chat.ok ? (chat.status === 404 ? 'no_chat' : chat.data?.error?.code || `relay_${chat.status}`) : null;
@@ -80,7 +93,7 @@ export async function GET(req) {
 
     const texts = textsToTranslate({ messages, logRows: rows, feedback }).slice(0, 200);
     const english = texts.length ? await within(toEnglishMany(texts).catch(() => new Map()), 25_000, new Map()) : new Map();
-    const items = activityTimeline({ messages, logRows: rows, feedback, clicks: clickRes.clicks, english });
+    const items = activityTimeline({ messages, logRows: rows, feedback, clicks: clickRes.clicks, english, pushEvents });
 
     return NextResponse.json({
       phone: digits ? `+${digits}` : null,

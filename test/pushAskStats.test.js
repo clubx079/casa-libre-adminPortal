@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { summarizeAsks, afterText } from '../lib/pushAskStats.js';
+import { summarizeAsks, afterText, askStep } from '../lib/pushAskStats.js';
 
 const NOW = Date.parse('2026-12-10T12:00:00Z');
 const ev = (id, outcome, moment, at, extra = {}) => ({ id, outcome, moment, created_at: at, platform: 'ios', install_id: 'i1', ...extra });
@@ -60,4 +60,39 @@ describe('turned off / on in the phone settings', () => {
     expect(d.totals.osOn).toBe(1);
     expect(d.byMoment.find((r) => r.moment === 'settings')).toBeUndefined();   // not a card moment row (no shown/allowed)
   });
+});
+
+it('every step in plain English — app OFF, Keep them on, phone settings (owner 2026-12-06)', () => {
+  const s = (o, extra = {}) => askStep({ outcome: o, ...extra });
+  expect(s('app_off').title).toBe('Turned notifications OFF in the app');
+  expect(s('app_off').tone).toBe('bad');
+  expect(s('kept_on').title).toBe('Chose "Keep them on"');
+  expect(s('off_asked').title).toBe('Tapped the switch OFF — saw "Turn off notifications?"');
+  expect(s('os_off').title).toBe('Turned notifications OFF in the phone settings');
+  expect(s('os_on').tone).toBe('good');
+  expect(s('shown', { plan: 'settings', moment: 'save' }).title).toBe('Saw the card "Your notifications are blocked"');
+  expect(s('shown', { moment: 'save' }).detail).toBe('After saving a listing');
+  expect(s('allowed', { moment: 'search', plan: 'first' }).detail).toBe('Card → said yes to the phone · After a search');
+  expect(s('allowed', { moment: 'switch', plan: 'settings' }).detail).toBe('Account tab switch → phone settings');
+  expect(s('denied', { moment: 'save', plan: 'settings' }).title).toBe('Went to phone settings but left them off');
+  expect(s('later', { moment: 'zoom' }).detail).toBe('Card comes back in 3 days · After zooming the map 3 times');
+});
+
+it('totals: off in the app + the full step log', () => {
+  const now = Date.parse('2026-12-07T12:00:00Z');
+  const at = (h) => new Date(now - h * 3600e3).toISOString();
+  const ev = [
+    { id: 1, created_at: at(5), outcome: 'off_asked', moment: 'switch', install_id: 'a', platform: 'ios' },
+    { id: 2, created_at: at(5), outcome: 'kept_on', moment: 'switch', install_id: 'a', platform: 'ios' },
+    { id: 3, created_at: at(4), outcome: 'off_asked', moment: 'switch', install_id: 'b', platform: 'android' },
+    { id: 4, created_at: at(3.9), outcome: 'app_off', moment: 'switch', install_id: 'b', platform: 'android', user_id: 'u1' },
+  ];
+  const d = summarizeAsks(ev, { now });
+  expect(d.totals.offAsked).toBe(2);
+  expect(d.totals.keptOn).toBe(1);
+  expect(d.totals.appOff).toBe(1);
+  expect(d.log.length).toBe(4);
+  expect(d.log[0].title).toBe('Turned notifications OFF in the app');
+  expect(d.log[0].user_id).toBe('u1');
+  expect(d.log[0].phone).toBe('b');
 });

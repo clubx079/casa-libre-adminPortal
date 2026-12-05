@@ -94,7 +94,7 @@ const TYPE_STYLE = {
 };
 const SOURCE_TEXT = {
   sell_funnel: 'Signed up in the sell form', app_sell: 'Signed up from the app Sell button', signup_choice: 'Answered after sign-up',
-  login_choice: 'Picked on the log-in screen', listing: 'Published a listing (type was empty)',
+  login_choice: 'Picked on the log-in screen', app_card: 'Answered the app card (already signed in)', listing: 'Published a listing (type was empty)',
   backfill_listed: 'Backfill: has listed', backfill_sell_funnel: 'Backfill: signed up in the sell form',
   backfill_draft: 'Backfill: started a listing draft', backfill_login: 'Backfill: signed up from Log in, never listed',
 };

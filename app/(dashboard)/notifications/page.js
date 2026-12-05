@@ -199,13 +199,14 @@ async function AllowTab({ cc, range }) {
   return (
     <>
       <Card title="Phones that allowed notifications" sub={`${period}. Counted when the person says yes on the app's card (or turns the switch on in the Account tab). One phone counts once. Team accounts left out.`}>
-        <div className="p-5 grid grid-cols-2 sm:grid-cols-6 gap-4">
+        <div className="p-5 grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-4">
           <Metric label="New phones allowed" value={t.allowedPhones} sub={`${fmt(t.ios)} iPhone · ${fmt(t.android)} Android`} />
           <Metric label="Signed in when allowing" value={t.signedIn} sub={`${fmt(t.allowedPhones - t.signedIn)} guests`} />
           <Metric label="Phones that saw the card" value={t.shownPhones} sub={`${fmt(t.cardsShown)} times shown`} />
           <Metric label="Said yes" value={t.rate == null ? null : `${Math.round(t.rate * 100)}%`} sub="of phones that saw the card" />
           <Metric label="&quot;Ahora no&quot;" value={t.later} sub="card comes back after 3 days" />
           <Metric label="Said no on the phone" value={t.denied} sub="the system question" />
+          <Metric label="Turned off in phone settings" value={t.osOff} sub={`unlinked, nothing sent to them · ${fmt(t.osOn)} turned back on`} />
         </div>
       </Card>
 
@@ -370,7 +371,7 @@ export default async function NotificationsPage({ searchParams }) {
 
           <p className="text-[11.5px] text-ink/40">
             &quot;Sent&quot; = accepted by Expo for Apple / Google. &quot;Opened&quot; = the person tapped it (the app reports each tap{on ? `; counted since ${when(d.tracking.since, cc)}` : ' once the app update with tap counting is out'}); a notification seen but not tapped can&apos;t be counted. Messages are machine-translated to English; &quot;See original&quot; shows the exact words sent.
-            &quot;Failed&quot; = refused (for example, the app was removed from that phone — that phone is then dropped). Team accounts are marked <Team />. Removed phones (signed out or uninstalled): {fmt(d.phones.removed)}.
+            &quot;Failed&quot; = refused (for example, the app was removed from that phone — that phone is then dropped). Team accounts are marked <Team />. Removed phones (signed out, uninstalled, switched off in the app or in the phone&apos;s settings): {fmt(d.phones.removed)}.
           </p>
         </>
       ) : null}

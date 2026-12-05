@@ -47,3 +47,17 @@ describe('Allow notifications stats', () => {
     expect(d.byDay).toEqual([{ day: '2026-12-09', allowed: 2 }]);
   });
 });
+
+describe('turned off / on in the phone settings', () => {
+  it('counts phones', () => {
+    const d = summarizeAsks([
+      { id: 'a', outcome: 'os_off', moment: 'settings', created_at: '2026-12-09T10:00:00Z', install_id: 'p1' },
+      { id: 'b', outcome: 'os_off', moment: 'settings', created_at: '2026-12-09T11:00:00Z', install_id: 'p1' },
+      { id: 'c', outcome: 'os_on', moment: 'settings', created_at: '2026-12-09T12:00:00Z', install_id: 'p1' },
+      { id: 'd', outcome: 'os_off', moment: 'settings', created_at: '2026-12-09T12:00:00Z', install_id: 'p2' },
+    ], { days: 30, now: Date.parse('2026-12-10T12:00:00Z') });
+    expect(d.totals.osOff).toBe(2);
+    expect(d.totals.osOn).toBe(1);
+    expect(d.byMoment.find((r) => r.moment === 'settings')).toBeUndefined();   // not a card moment row (no shown/allowed)
+  });
+});

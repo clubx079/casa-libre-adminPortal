@@ -21,6 +21,7 @@ import { hogql, posthogConfigured } from '@/lib/posthogHogql';
 import { toEnglishMany } from '@/lib/issueTranslate';
 import { aiRef } from '@/lib/aiLinks';
 import { AI_IDS, MANAGER_IDS, REPLY_IDS, activityTimeline, textsToTranslate, chatLink } from '@/lib/userTimeline';
+import { withOffWords } from '@/lib/pushAskStats';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -36,7 +37,10 @@ async function pushSteps(select, uid) {
   const inst = [...new Set(toks.map((t) => t.install_id).filter((x) => INSTALL.test(String(x || ''))))];
   const or = [`user_id.eq.${uid}`, inst.length && `install_id.in.(${inst.map((i) => `"${i}"`).join(',')})`].filter(Boolean).map(enc).join(',');
   const rows = await select('push_ask_events', `select=id,created_at,outcome,moment,plan,platform,app_version,install_id,user_id&or=(${or})&order=created_at.desc&limit=300`).catch(() => []);
-  return rows.filter((r) => !r.user_id || String(r.user_id) === String(uid));
+  const mine = rows.filter((r) => !r.user_id || String(r.user_id) === String(uid));
+  // their words for the 'why I turned them off' steps (same moment as a Feedback row)
+  if (!mine.some((r) => r.outcome === 'off_reason')) return mine;
+  return withOffWords(mine, await select('feedback', 'select=created_at,message,source&source=eq.notifications_off&order=created_at.desc&limit=2000').catch(() => []));
 }
 const within = (p, ms, fallback) => Promise.race([p, new Promise((resolve) => setTimeout(() => resolve(fallback), ms))]);
 

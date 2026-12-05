@@ -38,11 +38,11 @@ describe('Allow notifications stats', () => {
     expect(m.login).toMatchObject({ shown: 1, allowed: 0, later: 1 });
     expect(m.save).toBeUndefined();   // team only
   });
-  it('the list: newest first, team marked, after when', () => {
-    expect(d.recent.map((r) => r.moment)).toEqual(['save', 'search', 'zoom']);
-    expect(d.recent[0].team).toBe(true);
-    expect(d.recent[2].afterMs).toBe(Date.parse('2026-12-09T10:00:10Z') - Date.parse('2026-12-06T10:00:00Z'));
-    expect(afterText(d.recent[2].afterMs)).toBe('after 3 days');
+  it('the list: newest first, team left out (owner 2026-12-06), after when', () => {
+    expect(d.recent.map((r) => r.moment)).toEqual(['search', 'zoom']);
+    expect(d.recent.some((r) => r.team)).toBe(false);
+    expect(d.recent[1].afterMs).toBe(Date.parse('2026-12-09T10:00:10Z') - Date.parse('2026-12-06T10:00:00Z'));
+    expect(afterText(d.recent[1].afterMs)).toBe('after 3 days');
     expect(afterText(3000)).toBe('right away');
     expect(d.byDay).toEqual([{ day: '2026-12-09', allowed: 2 }]);
   });
@@ -95,4 +95,32 @@ it('totals: off in the app + the full step log', () => {
   expect(d.log[0].title).toBe('Turned notifications OFF in the app');
   expect(d.log[0].user_id).toBe('u1');
   expect(d.log[0].phone).toBe('b');
+});
+
+describe('why they turned notifications off (owner 2026-12-06)', () => {
+  it('reason label + their words from the Feedback row of the same moment', async () => {
+    const { askStep, withOffWords, offWords } = await import('../lib/pushAskStats.js');
+    const at = '2026-12-06T12:00:00.123Z';
+    const ev = [{ id: 1, outcome: 'off_reason', plan: 'too_many', created_at: '2026-12-06T12:00:00.123+00:00' }, { id: 2, outcome: 'app_off', created_at: at }];
+    const fb = [{ source: 'notifications_off', created_at: at, message: 'Turned off notifications — Too many notifications. una por día' }];
+    const out = withOffWords(ev, fb);
+    expect(out[0].text).toBe('una por día');
+    expect(out[1].text).toBeUndefined();
+    expect(askStep(out[0])).toMatchObject({ title: 'Said why they turned off: Too many notifications', detail: 'They typed “una por día”' });
+    expect(askStep({ outcome: 'off_reason', plan: null, text: '' }).detail).toBe('Nothing typed');
+    expect(offWords('Turned off notifications. muchas')).toBe('muchas');
+  });
+});
+
+describe('team phones (owner 2026-12-06)', () => {
+  it('a team phone used as a guest is not counted or listed', () => {
+    const ev = [
+      { id: 1, install_id: 'team1', outcome: 'allowed', moment: 'save', platform: 'ios', created_at: '2026-12-06T10:00:00Z' },
+      { id: 2, install_id: 'p1', outcome: 'allowed', moment: 'search', platform: 'ios', created_at: '2026-12-06T11:00:00Z' },
+    ];
+    const d = summarizeAsks(ev, { days: 0, now: Date.parse('2026-12-07T00:00:00Z'), isTeamInstall: (i) => i === 'team1' });
+    expect(d.totals.allowedPhones).toBe(1);
+    expect(d.recent.map((r) => r.moment)).toEqual(['search']);
+    expect(d.log.map((r) => r.outcome)).toEqual(['allowed']);
+  });
 });

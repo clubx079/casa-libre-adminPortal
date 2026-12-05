@@ -15,6 +15,8 @@ const T = {
   bgSurface: '#FAF7F1',
   gold: '#B8860B',
 };
+// where it came from (feedback.source) → a readable label; others show as stored
+const SOURCE_LABEL = { notifications_off: 'Turned off notifications' };
 const CARD = { border: `1px solid ${T.borderLight}`, borderRadius: '14px' };
 
 const fmtDate = (v) => {
@@ -103,8 +105,10 @@ export default function FeedbacksPage() {
   const botCount = tagged.length - people.length;
   const stats = useMemo(() => {
     const total = people.length;
-    const sum = people.reduce((a, r) => a + (Number(r.rating) || 0), 0);
-    const avg = total ? (sum / total).toFixed(1) : '—';
+    // rows without stars (e.g. the reason for turning notifications off) never count in the average
+    const rated = people.filter((r) => Number(r.rating) > 0);
+    const sum = rated.reduce((a, r) => a + Number(r.rating), 0);
+    const avg = rated.length ? (sum / rated.length).toFixed(1) : '—';
     return { total, avg };
   }, [people]);
 
@@ -204,14 +208,14 @@ export default function FeedbacksPage() {
                       <span className="inline-flex items-center gap-1 text-[11px]" style={{ color: T.textMuted }}><User className="w-3 h-3" /> Anonymous</span>
                     )}
                   </td>
-                  <td className="px-4 py-3 whitespace-nowrap"><Stars n={Number(r.rating) || 0} /></td>
+                  <td className="px-4 py-3 whitespace-nowrap">{Number(r.rating) > 0 ? <Stars n={Number(r.rating)} /> : <span className="text-[11px]" style={{ color: T.textMuted }}>No stars</span>}</td>
                   <td className="px-4 py-3 text-xs max-w-[360px]" style={{ color: T.textBody }}>
                     <p className="line-clamp-3" title={r.message || ''}>{r.message || '—'}</p>
                     <PreviewEnglish text={r.message} />
                     {r.bot ? <p className="text-[11px] mt-1" style={{ color: T.textMuted }}>Detected as a bot: {r.bot}</p> : null}
                   </td>
                   <td className="px-4 py-3 align-top"><StatusCell row={r} onSaved={onSaved} /></td>
-                  <td className="px-4 py-3 text-xs capitalize" style={{ color: T.textMuted }}>{r.source || 'site'}</td>
+                  <td className="px-4 py-3 text-xs capitalize" style={{ color: T.textMuted }}>{SOURCE_LABEL[r.source] || r.source || 'site'}</td>
                   <td className="px-4 py-3 text-xs whitespace-nowrap" style={{ color: T.textMuted }}>{fmtDate(r.created_at)}</td>
                 </tr>
               ))}

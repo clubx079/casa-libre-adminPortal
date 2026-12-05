@@ -198,7 +198,7 @@ const TONE_BG = { good: '#E4F1E9', bad: '#FBEDE9', muted: '#EFEBE3' };
 const StatusPill = ({ s }) => (
   <span className="inline-block text-[11.5px] font-semibold px-2 py-[2px] rounded-full whitespace-nowrap" style={{ background: TONE_BG[STATUS[s]?.tone || 'muted'], color: TONE[STATUS[s]?.tone || 'muted'] }}>{STATUS[s]?.label || s}</span>
 );
-const STATUS_FILTERS = [['all', 'All'], ['on', 'ON'], ['not_yet', 'Not allowed yet'], ['on_quiet', 'Quiet only (iPhone)'], ['said_no', 'Said no'], ['blocked', 'Blocked'], ['off_app', 'OFF — in the app'], ['off_settings', 'OFF — in phone settings'], ['off_old', 'OFF — reason not recorded'], ['gone', 'App deleted']];
+const STATUS_FILTERS = [['all', 'All'], ['on', 'ON'], ['not_yet', 'Not allowed yet'], ['on_quiet', 'Quiet only (iPhone)'], ['said_no', 'Said no'], ['blocked', 'Blocked'], ['off_app', 'OFF — in the app'], ['off_settings', 'OFF — in phone settings'], ['off_old', 'OFF — reason not recorded'], ['gone', 'App deleted'], ['team', 'Team phones']];
 const userHref = (p) => `/analytics?user=${encodeURIComponent(p.userId)}${p.email ? `&email=${encodeURIComponent(p.email)}` : ''}`;
 
 // Filters on top (owner 2026-12-06): all countries by default, Country + Phone filters; every
@@ -251,8 +251,11 @@ function LiveNow({ d, f, store }) {
 }
 
 function PhonesList({ d, f, st }) {
-  const counts = Object.fromEntries(STATUS_FILTERS.map(([k]) => [k, k === 'all' ? d.phones.length : d.phones.filter((p) => p.status === k).length]));
-  const rows = st === 'all' ? d.phones : d.phones.filter((p) => p.status === st);
+  // team phones are never in the list or its counts — only under their own 'Team phones' filter (owner 2026-12-06)
+  const real = d.phones.filter((p) => !p.team);
+  const teamPhones = d.phones.filter((p) => p.team);
+  const counts = Object.fromEntries(STATUS_FILTERS.map(([k]) => [k, k === 'all' ? real.length : k === 'team' ? teamPhones.length : real.filter((p) => p.status === k).length]));
+  const rows = st === 'team' ? teamPhones : st === 'all' ? real : real.filter((p) => p.status === st);
   const LIMIT = 500;
   const many = f.ccs.length > 1;
   const cols = many ? 'grid-cols-[1.5fr_0.8fr_0.7fr_0.6fr_1.2fr_1fr_1.5fr]' : 'grid-cols-[1.6fr_0.8fr_0.7fr_1.2fr_1fr_1.6fr]';
@@ -323,9 +326,12 @@ function PhonesList({ d, f, st }) {
 async function AllowTab({ f, range, st = 'all' }) {
   let d = null; let err = null; let ph = null; let phErr = null; let store = null;
   const platform = f.os === 'all' ? null : f.os;
+  // the phones first: their team flag also leaves team phones out of the card numbers below
+  const phones = phonesForMany(f.ccs, { platform, days: range }).then((x) => { ph = x; }).catch((e) => { phErr = String(e?.message || e).slice(0, 200); });
   await Promise.all([
-    asksFor(f.ccs, range, { platform }).then((x) => { d = x; }).catch((e) => { err = String(e?.message || e).slice(0, 200); }),
-    phonesForMany(f.ccs, { platform, days: range }).then((x) => { ph = x; }).catch((e) => { phErr = String(e?.message || e).slice(0, 200); }),
+    phones.then(() => asksFor(f.ccs, range, { platform, teamInstalls: new Set((ph?.phones || []).filter((p) => p.team && p.install).map((p) => String(p.install))) }))
+      .then((x) => { d = x; }).catch((e) => { err = String(e?.message || e).slice(0, 200); }),
+    phones,
     storeTotals().then((x) => { store = x; }).catch(() => {}),
   ]);
   const cc = f.ccs[0];

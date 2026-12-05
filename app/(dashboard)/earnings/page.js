@@ -32,7 +32,7 @@ const STATUS_TONE = { paid: 'success', pending: 'info', overdue: 'warning', fail
 const ERR = {
   customer: 'Who pays? (customer or advertiser)', product_type: 'Pick or type a product type.', amount_usd: 'Amount in US$, more than 0.',
   billing: 'Monthly or one-time?', start_date: 'Pick the start date.', end_date: 'The renewal / end date can’t be before the start.',
-  status: 'Pick a status.', ad_campaign_id: 'That ad isn’t in this country any more.',
+  status: 'Pick a status.', ad_campaign_id: 'That ad isn’t in this country any more.', stripe_customer: 'A Stripe customer id (cus_…) or the email they pay with.',
 };
 const monthLabel = (key, long = false) => {
   try { return new Date(`${key}-01T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', ...(long ? { year: 'numeric' } : {}), timeZone: 'UTC' }); } catch { return key; }
@@ -192,13 +192,13 @@ function Bar({ name, value, total, shade }) {
   );
 }
 
-const EMPTY = { customer: '', product_type: 'Partner ad', custom_type: '', package: '', amount_usd: '', billing: 'monthly', start_date: '', end_date: '', status: 'pending', ad_campaign_id: '', notes: '' };
+const EMPTY = { customer: '', product_type: 'Partner ad', custom_type: '', package: '', amount_usd: '', billing: 'monthly', start_date: '', end_date: '', status: 'pending', ad_campaign_id: '', notes: '', stripe_customer: '' };
 const toForm = (r) => {
   const known = PRODUCT_TYPES.includes(r.product_type);
   return {
     ...EMPTY, customer: r.customer || '', product_type: known ? r.product_type : '__custom', custom_type: known ? '' : r.product_type,
     package: r.package || '', amount_usd: String(r.amount_usd ?? ''), billing: r.billing, start_date: r.start || '', end_date: r.end || '',
-    status: r.stored_status || 'pending', ad_campaign_id: r.ad_campaign_id || '', notes: r.notes || '',
+    status: r.stored_status || 'pending', ad_campaign_id: r.ad_campaign_id || '', notes: r.notes || '', stripe_customer: r.stripe_customer || '',
   };
 };
 const fromForm = ({ custom_type, ...f }) => ({ ...f, product_type: f.product_type === '__custom' ? custom_type : f.product_type, end_date: f.end_date || null, ad_campaign_id: f.ad_campaign_id || null });
@@ -275,6 +275,7 @@ function DetailRows({ s, canWrite, onAdd }) {
           <td className="py-2 pr-3 whitespace-nowrap">{l.billing === 'monthly' ? 'Monthly' : l.billing ? 'One-time' : <span style={muted}>—</span>}</td>
           <td className="py-2 pr-3 text-[12px]" style={{ color: T.textSecondary }}>
             {l.status ? <><Pill tone={STATUS_TONE[l.status] || 'neutral'}>{STATUS_LABEL[l.status] || l.status}</Pill>{l.start ? <span className="ml-2">since {fmtDay(l.start)}{l.end ? ` · until ${fmtDay(l.end)}` : ''}</span> : null}</> : 'Enter what this company pays to count it here.'}
+            {l.stripe ? <div className="text-[11px] mt-1" style={muted}>Stripe: {l.stripe}{l.last_paid ? ` · last payment ${fmtDay(l.last_paid)}` : ' · no payment yet'}{l.payments ? ` · ${l.payments} payment${l.payments === 1 ? '' : 's'}` : ''}</div> : l.amount != null ? <div className="text-[11px] mt-1" style={muted}>Not linked to Stripe — Edit the entry to link it.</div> : null}
           </td>
           <td className="py-2 pr-3 text-right tabular-nums" style={muted}>{l.entries || '—'}</td>
           <td className="py-2 pr-3 text-right tabular-nums">{usd(l.revenue)}</td>
@@ -288,7 +289,25 @@ function DetailRows({ s, canWrite, onAdd }) {
   );
 }
 
-function ItemForm({ form, setForm, errors, ads, busy, isNew, onSave, onCancel }) {
+// Stripe link field (migration 019): a cus_… id or the email they pay with; with the read key set,
+// the account's recent paying customers are offered to pick from.
+function StripeField({ form, setForm, bad, err, stripe }) {
+  const [list, setList] = useState([]);
+  useEffect(() => {
+    if (!stripe?.configured) return;
+    fetch('/api/earnings/stripe-customers', { cache: 'no-store' }).then((r) => r.json()).then((j) => setList(j.customers || [])).catch(() => {});
+  }, [stripe?.configured]);
+  if (!stripe?.ready) return null;
+  return (
+    <Field label="Stripe customer (optional)" help={stripe.configured ? 'Linked → every payment this customer makes in Stripe is added here by itself, and the entry shows Paid while the month is covered.' : 'Stripe isn’t connected yet (STRIPE_REVENUE_KEY). You can still save the link; payments start coming in once it is.'}>
+      <input className={inputCls} style={bad('stripe_customer')} value={form.stripe_customer} onChange={(e) => setForm((f) => ({ ...f, stripe_customer: e.target.value.trim() }))} placeholder="cus_… or billing@company.com" list="earn-stripe-list" />
+      <datalist id="earn-stripe-list">{list.map((c) => <option key={c.ref} value={c.ref}>{[c.name, c.email, `${c.currency} ${c.last_amount}`, c.last_date].filter(Boolean).join(' · ')}</option>)}</datalist>
+      {err('stripe_customer')}
+    </Field>
+  );
+}
+
+function ItemForm({ form, setForm, errors, ads, busy, isNew, onSave, onCancel, stripe }) {
   const set = (k) => (e) => { const val = e.target.value; setForm((f) => ({ ...f, [k]: val })); };
   const bad = (k) => (errors.includes(k) ? { borderColor: T.danger, boxShadow: `0 0 0 1px ${T.danger}` } : undefined);
   const err = (k) => (errors.includes(k) ? <span className="block text-[12px] mt-1" style={{ color: T.danger }}>{ERR[k]}</span> : null);
@@ -317,6 +336,7 @@ function ItemForm({ form, setForm, errors, ads, busy, isNew, onSave, onCancel })
           </select>
           {err('ad_campaign_id')}
         </Field>
+        <StripeField form={form} setForm={setForm} bad={bad} err={err} stripe={stripe} />
         <Field label="Product type">
           <select className={inputCls} style={bad('product_type')} value={form.product_type} onChange={set('product_type')}>
             {PRODUCT_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
@@ -446,8 +466,18 @@ export default function EarningsPage() {
     setTimeout(() => window.scrollTo({ top: 0, behavior: 'smooth' }), 30);
   };
   const close = () => { setEditing(null); setErrors([]); };
+  const syncNow = async () => {
+    setBusy('sync');
+    try {
+      const j = await fetch('/api/earnings/stripe-sync', { method: 'POST' }).then((r) => r.json());
+      if (j.error) show(`Stripe: ${j.error}`, 'error');
+      else show(j.added ? `Stripe: ${j.added} new payment${j.added === 1 ? '' : 's'} added.` : j.errors?.length ? `Stripe: ${j.errors[0]}` : 'Stripe: up to date.', j.errors?.length ? 'error' : undefined);
+      await load();
+    } finally { setBusy(false); }
+  };
   const save = async () => {
     const body = fromForm(form);
+    if (!data.stripe?.ready) delete body.stripe_customer;   // migration 019 not run in this country
     const local = validateItem(body).errors;
     if (local.length) { setErrors(local); show('Check the highlighted fields.', 'error'); return; }
     setBusy(true);
@@ -474,9 +504,18 @@ export default function EarningsPage() {
     <div className="space-y-6" data-testid="earnings-page">
       <PageHeader title="Earnings"
         sub={`${country} — every paid product in one place: featured and paid listings (card payments), partner ads, developer packages, subscriptions. In US$; switch country at the top to see another.`}
-        action={<div className="flex items-center gap-2"><RulesTip />{canWrite && !editing ? <button type="button" className={btnPrimary} onClick={() => open(null)} data-testid="earn-add">+ Add revenue</button> : null}</div>} />
+        action={<div className="flex items-center gap-2"><RulesTip />{canWrite && data.stripe?.ready && data.stripe?.configured ? <button type="button" className={btnSecondary} onClick={syncNow} disabled={busy} data-testid="earn-stripe-sync">{busy === 'sync' ? 'Syncing…' : 'Sync with Stripe'}</button> : null}{canWrite && !editing ? <button type="button" className={btnPrimary} onClick={() => open(null)} data-testid="earn-add">+ Add revenue</button> : null}</div>} />
 
       {err ? <Banner>{err}</Banner> : null}
+      {data.manualReady && data.stripe && (!data.stripe.ready || !data.stripe.configured) ? (
+        <Banner tone="warning">
+          <b>Stripe isn’t connected for {country} yet.</b>{' '}
+          {!data.stripe.ready ? <>Run <span className="font-mono">{data.stripe.migration}</span> on this country’s database. </> : null}
+          {!data.stripe.configured ? <>Add a read-only Stripe key as <span className="font-mono">STRIPE_REVENUE_KEY</span> in the admin’s settings. </> : null}
+          Then link a partner (Edit → Stripe customer) and their payments are added by themselves.
+        </Banner>
+      ) : null}
+      {data.stripe?.errors?.length ? <Banner>Stripe: {data.stripe.errors[0]}</Banner> : null}
       {!data.manualReady ? (
         <Banner tone="warning">
           <b>Manual revenue isn’t set up in {country} yet.</b> Run <span className="font-mono">{MIGRATION_FILE}</span> (admin repo) on this country’s database in the AiroBase SQL editor, then reload.
@@ -484,7 +523,7 @@ export default function EarningsPage() {
         </Banner>
       ) : null}
 
-      {editing ? <ItemForm form={form} setForm={setForm} errors={errors} ads={data.ads || []} busy={busy} isNew={editing === 'new'} onSave={save} onCancel={close} /> : null}
+      {editing ? <ItemForm form={form} setForm={setForm} errors={errors} ads={data.ads || []} busy={busy} isNew={editing === 'new'} onSave={save} onCancel={close} stripe={data.stripe} /> : null}
 
       {/* Every revenue source, on top (owner 2026-12-05) */}
       <Sources sources={v.sources} periodLabel={(PERIODS.find(([k]) => k === period) || [null, 'the period'])[1]} />
@@ -554,7 +593,7 @@ export default function EarningsPage() {
                   <tr key={`${r.source}${r.id}`} className="border-t align-top" style={{ borderColor: T.borderLight, background: editing === r.id ? T.bgSurface : undefined }} data-testid="earn-row">
                     <td className="py-2 pr-3 max-w-[220px]">
                       <div className="truncate font-medium" style={{ color: T.textPrimary }}>{r.customer}</div>
-                      <div className="text-[10.5px] truncate" style={{ color: T.textMuted }}>{r.source === 'auto' ? `Card payment${r.email && r.email !== r.customer ? ` · ${r.email}` : ''}` : `Added by admin${r.created_by ? ` · ${r.created_by}` : ''}`}</div>
+                      <div className="text-[10.5px] truncate" style={{ color: T.textMuted }}>{r.source === 'auto' ? `Card payment${r.email && r.email !== r.customer ? ` · ${r.email}` : ''}` : r.stripe_ref ? 'Stripe payment · added automatically' : `Added by admin${r.created_by ? ` · ${r.created_by}` : ''}${r.stripe_customer ? ' · linked to Stripe' : ''}`}</div>
                     </td>
                     <td className="py-2 pr-3 max-w-[260px]">
                       <span className="inline-flex items-center gap-1.5"><span className="w-2 h-2 rounded-sm shrink-0" style={{ background: colorOf(r.product_type) }} />{r.product_type}</span>
@@ -572,7 +611,7 @@ export default function EarningsPage() {
                       {r.card && <div className="text-[10.5px] mt-1" style={{ color: T.textMuted }}>{r.card}</div>}
                     </td>
                     <td className="py-2 text-right whitespace-nowrap">
-                      {r.source === 'manual' && canWrite ? (
+                      {r.source === 'manual' && canWrite && !r.stripe_ref ? (
                         <span className="inline-flex gap-1.5">
                           <button type="button" className={btnSecondary} style={{ borderColor: T.borderLight }} onClick={() => open(r)}>Edit</button>
                           {r.status !== 'cancelled' && <button type="button" className={btnSecondary} style={{ borderColor: T.borderLight }} onClick={() => cancelItem(r)}>Cancel</button>}

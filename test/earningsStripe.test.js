@@ -74,3 +74,15 @@ describe('Stripe → revenue', () => {
     expect(tables.revenue_items.filter((r) => r.stripe_ref === 'ch_1')).toHaveLength(1);
   });
 });
+
+describe('next renewal', async () => {
+  const { nextRenewal } = await import('../lib/earnings.js');
+  it('a running monthly entry renews on the same day next month; one-time / ended / cancelled have none', () => {
+    const NOW2 = new Date('2026-12-06T12:00:00Z');
+    expect(nextRenewal({ billing: 'monthly', start: '2026-12-03', status: 'paid' }, NOW2)).toBe('2027-01-03');
+    expect(nextRenewal({ billing: 'monthly', start: '2026-10-31', status: 'paid' }, NOW2)).toBe('2026-12-31');
+    expect(nextRenewal({ billing: 'one_time', start: '2026-12-03', status: 'paid' }, NOW2)).toBeNull();
+    expect(nextRenewal({ billing: 'monthly', start: '2026-12-03', end: '2027-03-03', status: 'paid' }, NOW2)).toBeNull();
+    expect(nextRenewal({ billing: 'monthly', start: '2026-12-03', status: 'cancelled' }, NOW2)).toBeNull();
+  });
+});

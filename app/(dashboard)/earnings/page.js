@@ -16,7 +16,7 @@ import { useDialog } from '@/components/Dialog';
 import {
   PRODUCT_TYPES, ITEM_STATUSES, STATUS_LABEL, BILLING_LABEL, REVENUE_RULES, MIGRATION_FILE,
   periodRange, previousRange, totals, monthSeries, filterLedger, change, toCsv, chartType, typeOrder, validateItem, isOwed,
-  revenueSources, SOURCES,
+  revenueSources, SOURCES, nextRenewal,
 } from '@/lib/earnings';
 
 const usd = (n) => `US$${Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: Number.isInteger(Number(n)) ? 0 : 2, maximumFractionDigits: 2 })}`;
@@ -603,7 +603,7 @@ export default function EarningsPage() {
                     <td className="py-2 pr-3 text-right tabular-nums font-semibold whitespace-nowrap">{usd(r.amount_usd)}{r.billing === 'monthly' && <span className="font-normal" style={{ color: T.textMuted }}> /mo</span>}</td>
                     <td className="py-2 pr-3">{r.billing === 'monthly' ? <Pill tone="info">{BILLING_LABEL.monthly}</Pill> : <span className="text-[12px]" style={{ color: T.textSecondary }}>{BILLING_LABEL.one_time}</span>}</td>
                     <td className="py-2 pr-3 whitespace-nowrap">{fmtDay(r.start)}</td>
-                    <td className="py-2 pr-3 whitespace-nowrap" style={{ color: r.end ? T.textBody : T.textMuted }}>{r.end ? fmtDay(r.end) : r.billing === 'monthly' ? 'Ongoing' : '—'}</td>
+                    <td className="py-2 pr-3 whitespace-nowrap" style={{ color: r.end || nextRenewal(r) ? T.textBody : T.textMuted }}>{r.end ? fmtDay(r.end) : nextRenewal(r) ? `Renews ${fmtDay(nextRenewal(r))}` : '—'}</td>
                     <td className="py-2 pr-3">
                       <span title={r.failure || (r.status === 'overdue' ? 'Pending and past its due date' : r.status === 'abandoned' ? 'Checkout opened but not finished within 24 hours' : '')}>
                         <Pill tone={STATUS_TONE[r.status]}>{STATUS_LABEL[r.status]}{r.status === 'failed' && r.failure ? ` · ${r.failure}` : ''}</Pill>

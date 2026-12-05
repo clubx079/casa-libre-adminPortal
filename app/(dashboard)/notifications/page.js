@@ -17,6 +17,7 @@ import PushSend from '@/components/push/PushSend';
 import PushSettings from '@/components/push/PushSettings';
 import { asksFor } from '@/lib/pushAskData';
 import { phonesFor } from '@/lib/pushPhonesData';
+import { storeTotals } from '@/lib/storeTotals';
 import { STATUS } from '@/lib/pushPhones';
 import { afterText } from '@/lib/pushAskStats';
 
@@ -200,17 +201,26 @@ const StatusPill = ({ s }) => (
 const STATUS_FILTERS = [['all', 'All'], ['on', 'ON'], ['not_yet', 'Not allowed yet'], ['said_no', 'Said no'], ['blocked', 'Blocked'], ['off_app', 'OFF — in the app'], ['off_settings', 'OFF — in phone settings'], ['off_old', 'OFF — reason not recorded'], ['gone', 'App deleted']];
 const userHref = (p) => `/analytics?user=${encodeURIComponent(p.userId)}${p.email ? `&email=${encodeURIComponent(p.email)}` : ''}`;
 
-function LiveNow({ d, cc }) {
+function LiveNow({ d, cc, store }) {
   const t = d.totals;
+  const s = store;
+  const dl = s && s.ios != null && s.android != null ? s.ios + s.android : null;
+  const iosHere = s?.iosByTerritory?.[cc.toUpperCase()] ?? null;
   return (
     <Card title="Right now" sub={`The current state of every phone with the app in ${NAMES[cc] || cc.toUpperCase()} — each phone counted once, in the one state it is in today (ON + not allowed yet + OFF = phones with the app). Not added up over time. Team phones left out.`}>
       <div className="p-5 grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-4">
-        <Metric label="Phones with the app" value={t.phones} sub={`${fmt(t.ios)} iPhone · ${fmt(t.android)} Android`} />
+        <Metric label="Phones that opened the app" value={t.phones} sub={`${fmt(t.ios)} iPhone · ${fmt(t.android)} Android · in ${NAMES[cc] || cc.toUpperCase()}, last 12 months`} />
         <Metric label="Notifications ON" value={t.on} sub={`${pct(t.on, t.phones)} · ${fmt(t.onIos)} iPhone · ${fmt(t.onAndroid)} Android`} />
         <Metric label="Not allowed yet" value={t.notYet} sub={`${pct(t.notYet, t.phones)}${t.saidNo ? ` · ${fmt(t.saidNo)} of them said no` : ''}`} />
         <Metric label="Turned them OFF" value={t.turnedOff} sub={`${fmt(t.offSettings)} in phone settings · ${fmt(t.offApp)} in the app${t.offOld ? ` · ${fmt(t.offOld)} before Dec 6 (where not recorded)` : ''}`} />
         <Metric label="App deleted" value={t.gone} sub="not counted in phones with the app" />
       </div>
+      <div className="px-5 pb-4 pt-3 border-t border-ink/5 grid grid-cols-2 sm:grid-cols-3 gap-4">
+        <Metric label="Store downloads (12 months)" value={dl} sub={s ? `${fmt(s.ios)} iPhone · ${fmt(s.android)} Android · every country, re-downloads included` : 'Loading the store reports — refresh in a minute'} />
+        <Metric label={`iPhone downloads in ${NAMES[cc] || cc.toUpperCase()}`} value={iosHere} sub="App Store, 12 months (Google Play doesn’t split by country here)" />
+        <Metric label="Android phones with the app installed now" value={s?.androidActive ?? null} sub="Google Play, every country (Apple gives no such number)" />
+      </div>
+      <p className="px-5 pb-4 text-[11.5px] text-ink/45">Why fewer phones than downloads: a phone counts here once it opened the app in this country (the app’s own “opened” report). Downloads also count re-downloads, other countries and installs never opened.{s?.errors?.length ? ` · ${s.errors.join(' · ')}` : ''}</p>
       {d.note ? <p className="px-5 pb-4 text-[12px] text-ink/50">App opens (PostHog) couldn&apos;t load: {d.note}. Phones are counted from notification sign-ups only.</p> : null}
     </Card>
   );
@@ -285,12 +295,13 @@ function PhonesList({ d, cc, st, range }) {
 }
 
 async function AllowTab({ cc, range, st = 'all' }) {
-  let d = null; let err = null; let ph = null; let phErr = null;
+  let d = null; let err = null; let ph = null; let phErr = null; let store = null;
   await Promise.all([
     asksFor(cc, range).then((x) => { d = x; }).catch((e) => { err = String(e?.message || e).slice(0, 200); }),
     phonesFor(cc).then((x) => { ph = x; }).catch((e) => { phErr = String(e?.message || e).slice(0, 200); }),
+    storeTotals().then((x) => { store = x; }).catch(() => {}),
   ]);
-  const live = ph ? <><LiveNow d={ph} cc={cc} /><PhonesList d={ph} cc={cc} st={st} range={range} /></>
+  const live = ph ? <><LiveNow d={ph} cc={cc} store={store} /><PhonesList d={ph} cc={cc} st={st} range={range} /></>
     : <p className="rounded-[14px] px-4 py-3 text-[13px]" style={{ background: '#FBEDE9', color: '#8A2B16' }}>Couldn&apos;t load the phones: {phErr}</p>;
   const period = range ? `Last ${range} days` : 'All time';
   if (err) return <>{live}<p className="rounded-[14px] px-4 py-3 text-[13px]" style={{ background: '#FBEDE9', color: '#8A2B16' }}>Couldn&apos;t load: {err}</p></>;

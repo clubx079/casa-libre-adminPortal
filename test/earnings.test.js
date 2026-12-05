@@ -138,7 +138,7 @@ describe('totals, outstanding, months', () => {
   it('CSV has every column', () => {
     const csv = toCsv([man({ notes: 'Invoice "12", paid cash' })]).split('\n');
     expect(csv[0]).toBe('source,customer,email,product_type,package,amount_usd,billing,start,renewal_or_end,status,listing,linked_ad,card,failure_reason,notes,id');
-    expect(csv[1]).toContain('manual,CasaLimpia,,Partner ad,Sidebar,100,monthly,2026-09-15,,paid');
+    expect(csv[1]).toContain('manual,CasaLimpia,,Partner ad,Sidebar,100,monthly,2026-09-15,2026-10-15,paid');   // running monthly → next renewal
     expect(csv[1]).toContain('"Invoice ""12"", paid cash"');
   });
 });

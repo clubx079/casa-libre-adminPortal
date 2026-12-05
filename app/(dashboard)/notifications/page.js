@@ -203,13 +203,13 @@ const userHref = (p) => `/analytics?user=${encodeURIComponent(p.userId)}${p.emai
 function LiveNow({ d, cc }) {
   const t = d.totals;
   return (
-    <Card title="Right now" sub={`Every phone with the app in ${NAMES[cc] || cc.toUpperCase()} (opened it in the last 12 months) and its notification state today. Team phones and deleted apps left out of the numbers.`}>
+    <Card title="Right now" sub={`The current state of every phone with the app in ${NAMES[cc] || cc.toUpperCase()} — each phone counted once, in the one state it is in today (ON + not allowed yet + OFF = phones with the app). Not added up over time. Team phones left out.`}>
       <div className="p-5 grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-4">
         <Metric label="Phones with the app" value={t.phones} sub={`${fmt(t.ios)} iPhone · ${fmt(t.android)} Android`} />
         <Metric label="Notifications ON" value={t.on} sub={`${pct(t.on, t.phones)} · ${fmt(t.onIos)} iPhone · ${fmt(t.onAndroid)} Android`} />
-        <Metric label="Not allowed yet" value={t.notYet} sub={`${pct(t.notYet, t.phones)} · ${fmt(t.saidNo)} of them said no`} />
-        <Metric label="Turned them OFF on purpose" value={t.turnedOff} sub={`${fmt(t.offSettings)} in phone settings · ${fmt(t.offApp)} in the app${t.offOld ? ` · ${fmt(t.offOld)} before Dec 6 (where not recorded)` : ''}`} />
-        <Metric label="Tried to turn off, kept them on" value={t.keptOn} sub={`chose "Keep them on" · ${fmt(t.gone)} deleted the app`} />
+        <Metric label="Not allowed yet" value={t.notYet} sub={`${pct(t.notYet, t.phones)}${t.saidNo ? ` · ${fmt(t.saidNo)} of them said no` : ''}`} />
+        <Metric label="Turned them OFF" value={t.turnedOff} sub={`${fmt(t.offSettings)} in phone settings · ${fmt(t.offApp)} in the app${t.offOld ? ` · ${fmt(t.offOld)} before Dec 6 (where not recorded)` : ''}`} />
+        <Metric label="App deleted" value={t.gone} sub="not counted in phones with the app" />
       </div>
       {d.note ? <p className="px-5 pb-4 text-[12px] text-ink/50">App opens (PostHog) couldn&apos;t load: {d.note}. Phones are counted from notification sign-ups only.</p> : null}
     </Card>

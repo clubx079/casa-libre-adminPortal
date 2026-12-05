@@ -17,6 +17,12 @@ describe('every phone and its notification status now (owner 2026-12-06)', () =>
     { id: 't1', install_id: 'a', user_id: 'u1', platform: 'ios', enabled: true, created_at: at(1), last_seen_at: at(9) },
     { id: 't2', install_id: 'b', platform: 'android', enabled: false, created_at: at(2), last_seen_at: at(6) },
     { id: 't3', install_id: null, user_id: 'u9', platform: 'android', enabled: false, last_error: 'DeviceNotRegistered', created_at: at(1), last_seen_at: at(2) },
+    // one old phone that re-registered 3 times (no install id) → ONE phone, ON
+    { id: 'o1', install_id: null, user_id: 'u5', platform: 'android', device_name: 'OnePlus8Pro', enabled: false, last_error: 'DeviceNotRegistered', created_at: at(1), last_seen_at: at(1) },
+    { id: 'o2', install_id: null, user_id: 'u5', platform: 'android', device_name: 'OnePlus8Pro', enabled: true, created_at: at(2), last_seen_at: at(2) },
+    { id: 'o3', install_id: null, user_id: 'u5', platform: 'android', device_name: 'OnePlus8Pro', enabled: true, created_at: at(3), last_seen_at: at(3) },
+    // an old token of Ana's iPhone (before install ids) → joins her install 'a'
+    { id: 'old-a', install_id: null, user_id: 'u1', platform: 'ios', enabled: true, created_at: at(1), last_seen_at: at(1) },
   ];
   const events = [
     // a: tried to turn off, kept them on
@@ -37,13 +43,18 @@ describe('every phone and its notification status now (owner 2026-12-06)', () =>
     expect(p('b').status).toBe('off_app');
     expect(p('c').status).toBe('not_yet');
     expect(p('d').status).toBe('off_settings');
-    expect(p('tok:t3').status).toBe('gone');
+    expect(p('dev:u9|android|').status).toBe('gone');
+    expect(d.phones.filter((x) => x.key.startsWith('dev:u5')).length).toBe(1);
+    expect(p('dev:u5|android|OnePlus8Pro').status).toBe('on');
+    expect(d.phones.some((x) => x.key.startsWith('dev:u1'))).toBe(false);
   });
   it('live totals leave out team phones and deleted apps', () => {
-    expect(d.totals.phones).toBe(4);
+    expect(d.totals.phones).toBe(5);
     expect(d.totals.ios).toBe(2);
-    expect(d.totals.android).toBe(2);
-    expect(d.totals.on).toBe(1);
+    expect(d.totals.android).toBe(3);
+    expect(d.totals.on).toBe(2);
+    // every phone in exactly one state now
+    expect(d.totals.on + d.totals.notYet + d.totals.turnedOff).toBe(d.totals.phones);
     expect(d.totals.notYet).toBe(1);
     expect(d.totals.turnedOff).toBe(2);
     expect(d.totals.offApp).toBe(1);

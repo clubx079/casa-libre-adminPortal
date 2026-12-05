@@ -198,7 +198,7 @@ const TONE_BG = { good: '#E4F1E9', bad: '#FBEDE9', muted: '#EFEBE3' };
 const StatusPill = ({ s }) => (
   <span className="inline-block text-[11.5px] font-semibold px-2 py-[2px] rounded-full whitespace-nowrap" style={{ background: TONE_BG[STATUS[s]?.tone || 'muted'], color: TONE[STATUS[s]?.tone || 'muted'] }}>{STATUS[s]?.label || s}</span>
 );
-const STATUS_FILTERS = [['all', 'All'], ['on', 'ON'], ['on_quiet', 'ON — quiet (iPhone)'], ['not_yet', 'Not allowed yet'], ['said_no', 'Said no'], ['blocked', 'Blocked'], ['off_app', 'OFF — in the app'], ['off_settings', 'OFF — in phone settings'], ['off_old', 'OFF — reason not recorded'], ['gone', 'App deleted']];
+const STATUS_FILTERS = [['all', 'All'], ['on', 'ON'], ['not_yet', 'Not allowed yet'], ['on_quiet', 'Quiet only (iPhone)'], ['said_no', 'Said no'], ['blocked', 'Blocked'], ['off_app', 'OFF — in the app'], ['off_settings', 'OFF — in phone settings'], ['off_old', 'OFF — reason not recorded'], ['gone', 'App deleted']];
 const userHref = (p) => `/analytics?user=${encodeURIComponent(p.userId)}${p.email ? `&email=${encodeURIComponent(p.email)}` : ''}`;
 
 // Filters on top (owner 2026-12-06): all countries by default, Country + Phone filters; every
@@ -233,8 +233,8 @@ function LiveNow({ d, f, store }) {
   return (
     <Card title="Right now" sub={`The current state of every phone with the app in ${f.place}${f.os !== 'all' ? ` (${PHONE[f.os]} only)` : ''}${f.days ? ` used in the last ${f.days} days` : ''} — each phone counted once, in the one state it is in today (ON + not allowed yet + OFF = phones with the app). Not added up over time. Team phones left out.`}>
       <div className="p-5 grid grid-cols-2 sm:grid-cols-4 gap-4">
-        <Metric label="Notifications ON" value={t.on} sub={`${pct(t.on, t.phones)}${split ? ` · ${fmt(t.onIos)} iPhone · ${fmt(t.onAndroid)} Android` : ''}${t.onQuiet ? ` · ${fmt(t.onQuiet)} of them quiet (iPhone: no banner or sound)` : ''}`} />
-        <Metric label="Not allowed yet" value={t.notYet} sub={`${pct(t.notYet, t.phones)}${t.saidNo ? ` · ${fmt(t.saidNo)} of them said no` : ''}`} />
+        <Metric label="Notifications ON" value={t.on} sub={`${pct(t.on, t.phones)}${split ? ` · ${fmt(t.onIos)} iPhone · ${fmt(t.onAndroid)} Android` : ''}`} />
+        <Metric label="Not allowed yet" value={t.notYet} sub={`${pct(t.notYet, t.phones)}${t.saidNo ? ` · ${fmt(t.saidNo)} of them said no` : ''}${t.onQuiet ? ` · ${fmt(t.onQuiet)} get quiet notifications only (iPhone)` : ''}`} />
         <Metric label="Turned them OFF" value={t.turnedOff} sub={`${fmt(t.offSettings)} in phone settings · ${fmt(t.offApp)} in the app${t.offOld ? ` · ${fmt(t.offOld)} before Dec 6 (where not recorded)` : ''}`} />
         <Metric label="App deleted" value={t.gone} sub="not counted in phones with the app" />
       </div>

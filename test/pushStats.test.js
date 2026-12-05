@@ -49,7 +49,7 @@ describe('summarizePush', () => {
   it('lists every known kind (not test) with its counts', () => {
     const { kinds } = summarizePush(rows, { days: 30, now: NOW });
     const by = Object.fromEntries(kinds.map((k) => [k.kind, k]));
-    expect(Object.keys(by).sort()).toEqual(['buyer_comeback', 'buyer_home_of_day', 'buyer_market_fact', 'buyer_new_in_area', 'buyer_price_drop', 'buyer_saved_gone', 'buyer_similar', 'campaign', 'contact', 'drafts', 'promo', 'share_feature', 'views']);
+    expect(Object.keys(by).sort()).toEqual(['buyer_comeback', 'buyer_home_of_day', 'buyer_market_fact', 'buyer_new_in_area', 'buyer_price_drop', 'buyer_saved_gone', 'buyer_similar', 'campaign', 'contact', 'drafts', 'promo', 'share_feature', 'views', 'welcome']);
     expect(by.contact).toMatchObject({ sent: 2, people: 1, android: 2, ios: 0, last: ago(1) });
     expect(by.views).toMatchObject({ sent: 0, failed: 1 });
     expect(by.drafts.sent).toBe(0);   // 45 days ago, outside 30

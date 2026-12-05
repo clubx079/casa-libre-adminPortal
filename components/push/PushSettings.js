@@ -18,6 +18,7 @@ const CONFIG_LABEL = {
 const GROUPS = [
   { key: 'owner', title: 'Listing owners', sub: 'Notifications about the person’s own listings (channel “My listings”).', kinds: ['contact', 'views', 'promo', 'drafts'] },
   { key: 'buyer', title: 'Buyers', sub: 'Everyone with notifications on, phones without an account included. The most useful kind with real data wins, in this order.', kinds: ['buyer_price_drop', 'buyer_saved_gone', 'buyer_new_in_area', 'buyer_similar', 'buyer_comeback', 'buyer_home_of_day', 'buyer_market_fact'] },
+  { key: 'welcome', title: 'Welcome', sub: 'Sent to a phone every time its notifications are turned ON: the first time, and again after they were turned off and on again (card, Account switch, phone settings, iPhone quiet notifications).', kinds: ['welcome'] },
 ];
 
 function Switch({ on, busy, onClick, label }) {
@@ -99,7 +100,7 @@ function KindCard({ kind, s, d, saved, onSave, global = false, title, sub }) {
             </label>
             <p className="md:col-span-2 text-[11.5px]" style={{ color: T.textMuted }}>
               Fill-ins: {(d.vars || []).map((v) => <code key={v} className="mx-0.5 px-1 rounded bg-ink/5">{`{${v}}`}</code>)}
-              {kind.startsWith('buyer_') ? ' · Your text goes to Spanish phones; English / Portuguese phones keep the built-in text. Empty = built-in text.' : ' · Empty = the original text.'}
+              {kind.startsWith('buyer_') || kind === 'welcome' ? ' · Your text goes to Spanish phones; English / Portuguese phones keep the built-in text. Empty = built-in text.' : ' · Empty = the original text.'}
             </p>
           </div>
         )}

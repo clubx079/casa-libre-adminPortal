@@ -208,7 +208,7 @@ export default function FeedbacksPage() {
                       <span className="inline-flex items-center gap-1 text-[11px]" style={{ color: T.textMuted }}><User className="w-3 h-3" /> Anonymous</span>
                     )}
                   </td>
-                  <td className="px-4 py-3 whitespace-nowrap">{Number(r.rating) > 0 ? <Stars n={Number(r.rating)} /> : <span className="text-[11px]" style={{ color: T.textMuted }}>No stars</span>}</td>
+                  <td className="px-4 py-3 whitespace-nowrap">{Number(r.rating) > 0 ? <Stars n={Number(r.rating)} /> : <span className="text-[13px]" style={{ color: T.textMuted }} title="No star rating (e.g. why they turned notifications off)">—</span>}</td>
                   <td className="px-4 py-3 text-xs max-w-[360px]" style={{ color: T.textBody }}>
                     <p className="line-clamp-3" title={r.message || ''}>{r.message || '—'}</p>
                     <PreviewEnglish text={r.message} />

@@ -6,12 +6,24 @@ export const runtime = 'nodejs';
 // GET /api/media/<key...>  -> streams the object's bytes.
 // The bucket stays private; only objects whose key is known are served, and the
 // B2 credentials never leave the server. Cached hard so repeat views are cheap.
+const safeDecode = (p) => { try { return decodeURIComponent(p); } catch { return p; } };
+const isMissing = (e) => e?.$metadata?.httpStatusCode === 404 || e?.name === 'NoSuchKey';
+
 export async function GET(_req, { params }) {
-  const key = (params.key || []).map(decodeURIComponent).join('/');
+  // Next.js has already decoded each path part once. Links are built for one more decode, but a
+  // stored name that itself holds "%" (e.g. "website_images%2F...") only matches the part as
+  // given (2026-12-06), so that reading is tried when the first finds nothing.
+  const parts = params.key || [];
+  const key = parts.map(safeDecode).join('/');
+  const asGiven = parts.join('/');
   if (!key) return new Response('Not found', { status: 404 });
 
   try {
-    const obj = await getObject(key);
+    let obj;
+    try { obj = await getObject(key); } catch (e) {
+      if (!isMissing(e) || asGiven === key) throw e;
+      obj = await getObject(asGiven);
+    }
     const web = obj.body?.transformToWebStream ? obj.body.transformToWebStream() : obj.body;
     const headers = {
       'Content-Type': obj.contentType,
@@ -21,7 +33,7 @@ export async function GET(_req, { params }) {
     if (obj.etag) headers['ETag'] = obj.etag;
     return new Response(web, { headers });
   } catch (e) {
-    const status = e?.$metadata?.httpStatusCode === 404 || e?.name === 'NoSuchKey' ? 404 : 502;
+    const status = isMissing(e) ? 404 : 502;
     return new Response('Image unavailable', { status });
   }
 }

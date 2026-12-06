@@ -70,3 +70,34 @@ describe('helpers', () => {
     expect(csv.split('\n')[1]).toContain('"Ana, ""A"""');
   });
 });
+
+describe('WhatsApp funnel: tapped → filled the form → opened WhatsApp (Roland 2026-12-02)', () => {
+  const leads = [
+    { id: 'A', project_id: 'p1', kind: 'whatsapp', name: 'Ana', phone: '1', created_at: '2026-12-05T10:00:10Z', whatsapp_opened_at: '2026-12-05T10:00:12Z' },
+    { id: 'B', project_id: 'p1', kind: 'whatsapp', name: 'Bea', phone: '2', created_at: '2026-12-05T11:00:10Z', whatsapp_opened_at: null },
+    { id: 'OLD', project_id: 'p1', kind: 'whatsapp', name: 'Old', phone: '3', created_at: '2026-11-01T10:00:00Z' },
+  ];
+  const clicks = [
+    { id: 't1', project_id: 'p1', kind: 'whatsapp_tap', lead_id: 'A', created_at: '2026-12-05T10:00:00Z' },
+    { id: 't2', project_id: 'p1', kind: 'whatsapp_tap', lead_id: 'B', created_at: '2026-12-05T11:00:00Z' },
+    { id: 't3', project_id: 'p1', kind: 'whatsapp_tap', lead_id: 'NEVER-SENT', created_at: '2026-12-05T12:00:00Z' },
+    { id: 't4', project_id: 'p2', kind: 'whatsapp_tap', lead_id: null, created_at: '2026-12-05T13:00:00Z' },
+    { id: 'w1', project_id: 'p1', kind: 'whatsapp', lead_id: 'A', created_at: '2026-12-05T10:00:12Z' },
+    { id: 'c1', project_id: 'p2', kind: 'callback_tap', lead_id: null, created_at: '2026-12-05T14:00:00Z' },
+  ];
+  const v = buildLeadsView({ ...base, leads, clicks });
+
+  it('counts from the taps, so older leads without a tap do not skew it', () => {
+    expect(v.funnel).toMatchObject({ tapped: 4, filled: 2, opened: 1, left: 2, filledPct: 50, openedPct: 25, callbackTapped: 1, callbackFilled: 0 });
+  });
+  it('a tap whose form was never sent shows as left; the lead knows when its tap happened', () => {
+    expect(v.clicks.find((c) => c.id === 't3')).toMatchObject({ isTap: true, leftForm: true, kindLabel: 'Tapped WhatsApp' });
+    expect(v.clicks.find((c) => c.id === 't1').leftForm).toBe(false);
+    expect(v.leads.find((l) => l.id === 'A').tappedAt).toBe('2026-12-05T10:00:00Z');
+    expect(v.leads.find((l) => l.id === 'OLD').tappedAt).toBe(null);
+  });
+  it('per project: taps, forms filled from taps, conversion', () => {
+    expect(v.byProject.find((p) => p.id === 'p1')).toMatchObject({ whatsapp_tap: 3, tapsFilled: 2, tapToForm: 67 });
+    expect(v.byProject.find((p) => p.id === 'p2')).toMatchObject({ whatsapp_tap: 1, tapsFilled: 0, tapToForm: 0, callback_tap: 1 });
+  });
+});

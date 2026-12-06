@@ -19,6 +19,38 @@ const body = { color: T.textBody };
 const waLink = (phone) => `https://wa.me/${String(phone || '').replace(/\D/g, '')}`;
 const ExtLink = ({ href, children }) => (href ? <a href={href} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 break-all" onClick={(e) => e.stopPropagation()}>{children}</a> : <>{children ?? '—'}</>);
 
+// Roland 2026-12-02: "when they click that WhatsApp message, then it opens up a little form because we can
+// track those clicks and then we can see what the conversion is". Tapped WhatsApp → filled the form → WhatsApp.
+function Funnel({ f }) {
+  if (!f) return null;
+  const steps = [
+    ['Tapped WhatsApp', f.tapped, 'opened the name + phone form', null],
+    ['Filled the form', f.filled, `left without filling it: ${f.left}`, f.filledPct],
+    ['Opened WhatsApp', f.opened, 'after sending the form', f.openedPct],
+  ];
+  return (
+    <div className="rounded-[14px] p-4 bg-white" style={{ border: `1px solid ${T.borderLight}` }}>
+      <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
+        <div className="text-[11px] font-mono uppercase tracking-label" style={muted}>WhatsApp conversion on development pages</div>
+        <div className="text-[11.5px]" style={muted}>&quot;Contact me&quot; button: {f.callbackTapped} taps, {f.callbackFilled} sent the form</div>
+      </div>
+      <div className="grid gap-2 grid-cols-1 sm:grid-cols-3">
+        {steps.map(([label, n, hint, p], i) => (
+          <div key={label} className="rounded-[12px] p-3" style={{ background: T.bgSurface }}>
+            <div className="text-[12px] font-semibold" style={{ color: T.textSecondary }}>{i + 1}. {label}</div>
+            <div className="flex items-baseline gap-2 mt-0.5">
+              <span className="text-[22px] font-bold tabular-nums" style={{ color: T.textPrimary }}>{n}</span>
+              {p != null ? <span className="text-[12.5px] font-semibold tabular-nums" style={{ color: T.success }}>{p}% of taps</span> : null}
+            </div>
+            <div className="text-[11.5px]" style={muted}>{hint}</div>
+          </div>
+        ))}
+      </div>
+      {f.tapped === 0 ? <div className="text-[11.5px] mt-2" style={muted}>Taps are counted once buyer migration 038 is run in this country&apos;s database.</div> : null}
+    </div>
+  );
+}
+
 function matches(r, needle) {
   if (!needle) return true;
   return [r.name, r.phone, r.message, r.project?.name, r.developer, r.place, r.ip, r.device, r.user?.email, r.utmText, r.firstVisit, r.lead?.name, r.lead?.phone]
@@ -93,6 +125,8 @@ export default function DevelopmentLeadsPage() {
         <Stat label="Developer site visits" value={(t.website ?? 0) + (t.social ?? 0)} hint={`${t.website ?? 0} website · ${t.social ?? 0} Instagram / Facebook`} />
       </div>
 
+      <Funnel f={data?.funnel} />
+
       <div className="flex items-center gap-5 border-b overflow-x-auto" style={{ borderColor: T.borderLight }}>
         {TABS.map(([k, label]) => (
           <button key={k} type="button" onClick={() => setTab(k)} className="pb-2.5 -mb-px text-[13.5px] font-semibold border-b-2 whitespace-nowrap transition-colors"
@@ -151,7 +185,7 @@ export default function DevelopmentLeadsPage() {
                 <span className="block text-[11px] truncate" style={muted}>{c.developer || '—'}</span>
               </td>
               <td className="px-4 py-3 text-[12px]" style={body}>{c.sourceLabel || '—'}<span className="block text-[11px]" style={muted}>{c.platform === 'app' ? 'App' : 'Website'}</span></td>
-              <td className="px-4 py-3 text-[12px] max-w-[170px]" style={body}>{c.lead ? <><span className="block truncate">{c.lead.name}</span><span className="block text-[11px]" style={muted}>{c.lead.phone}</span></> : <span style={muted}>No form</span>}</td>
+              <td className="px-4 py-3 text-[12px] max-w-[170px]" style={body}>{c.lead ? <><span className="block truncate">{c.lead.name}</span><span className="block text-[11px]" style={muted}>{c.lead.phone}</span></> : <span style={muted}>{c.leftForm ? 'Left the form empty' : 'No form'}</span>}</td>
               {accountCell(c)}
               {whoCell(c)}
               {cameCell(c)}
@@ -161,7 +195,7 @@ export default function DevelopmentLeadsPage() {
       ) : null}
 
       {tab === 'projects' ? (
-        <TableBox head={['Project', 'Developer', 'Leads', 'Went on to WhatsApp', 'Asked to be called', 'WhatsApp opens', 'Website', 'Instagram', 'Facebook']} minWidth={1050}
+        <TableBox head={['Project', 'Developer', 'Tapped WhatsApp', 'Filled the form', 'Tap to form', 'Leads', 'Went on to WhatsApp', 'Asked to be called', 'WhatsApp opens', 'Website', 'Instagram', 'Facebook']} minWidth={1300}
           empty={loading && !data ? 'Loading…' : projects.length ? null : 'No activity yet.'}>
           {projects.map((p) => (
             <tr key={p.id} className="border-b" style={{ borderColor: T.borderLight }}>
@@ -170,7 +204,7 @@ export default function DevelopmentLeadsPage() {
                 <span className="block text-[11px] font-normal" style={muted}>{p.city || ''}</span>
               </td>
               <td className="px-4 py-3 text-[12.5px]" style={body}>{p.developer || '—'}</td>
-              {[p.leads, p.waOpened, p.leadsCallback, p.whatsapp, p.website, p.instagram, p.facebook].map((n, i) => (
+              {[p.whatsapp_tap, p.tapsFilled, p.tapToForm == null ? '—' : `${p.tapToForm}%`, p.leads, p.waOpened, p.leadsCallback, p.whatsapp, p.website, p.instagram, p.facebook].map((n, i) => (
                 <td key={i} className="px-4 py-3 text-[13px] tabular-nums" style={body}>{n}</td>
               ))}
             </tr>
@@ -187,6 +221,7 @@ export default function DevelopmentLeadsPage() {
                 ['Name', lead.name],
                 ['Phone', <ExtLink key="p" href={waLink(lead.phone)}>{lead.phone}</ExtLink>],
                 ['Message', lead.message],
+                ['Tapped the button', lead.tappedAt ? fmtDate(lead.tappedAt, true) : 'Not recorded (before tap tracking)'],
                 ['WhatsApp', lead.whatsappOpenedAt ? `Opened ${fmtDate(lead.whatsappOpenedAt, true)}` : lead.kind === 'callback' ? 'Asked to be called instead' : 'Filled the form but did not open WhatsApp'],
                 ['Account', lead.user ? `${lead.user.name ? `${lead.user.name} · ` : ''}${lead.user.email || ''}` : 'Not signed in'],
               ]} />
@@ -227,12 +262,12 @@ export default function DevelopmentLeadsPage() {
             <Section title="Click">
               <InfoList rows={[
                 ['Clicked', click.kindLabel],
-                ['Went to', click.target],
+                ['Went to', click.isTap ? 'The name + phone form' : click.target],
                 ['Project', <ExtLink key="pr" href={click.project.url}>{click.project.name}</ExtLink>],
                 ['Developer', click.developer],
                 ['Unit', click.unit],
                 ['From', `${click.sourceLabel || '—'} · ${click.platform === 'app' ? 'App' : 'Website'}`],
-                ['Lead form', click.lead ? `${click.lead.name} · ${click.lead.phone}` : 'No form before this click'],
+                ['Lead form', click.lead ? `${click.lead.name} · ${click.lead.phone}` : click.leftForm ? 'Opened the form but did not send it' : 'No form before this click'],
                 ['Account', click.user ? `${click.user.name ? `${click.user.name} · ` : ''}${click.user.email || ''}` : 'Not signed in'],
               ]} />
             </Section>

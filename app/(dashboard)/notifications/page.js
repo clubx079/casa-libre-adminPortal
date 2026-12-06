@@ -17,6 +17,7 @@ import PushSend from '@/components/push/PushSend';
 import PushSettings from '@/components/push/PushSettings';
 import { asksFor } from '@/lib/pushAskData';
 import { phonesForMany, pushCountries } from '@/lib/pushPhonesData';
+import { phoneTotals } from '@/lib/pushPhones';
 import { storeTotals } from '@/lib/storeTotals';
 import { STATUS } from '@/lib/pushPhones';
 import { afterText } from '@/lib/pushAskStats';
@@ -329,7 +330,12 @@ async function AllowTab({ f, range, st = 'all' }) {
   // the phones first: their team flag also leaves team phones out of the card numbers below
   const phones = phonesForMany(f.ccs, { platform, days: range }).then((x) => { ph = x; }).catch((e) => { phErr = String(e?.message || e).slice(0, 200); });
   await Promise.all([
-    phones.then(() => asksFor(f.ccs, range, { platform, teamInstalls: new Set((ph?.phones || []).filter((p) => p.team && p.install).map((p) => String(p.install))) }))
+    // one phone recorded as two installs counts once there too (lib/pushPhones.js joinSplitInstalls)
+    phones.then(() => asksFor(f.ccs, range, {
+      platform,
+      teamInstalls: new Set((ph?.phones || []).filter((p) => p.team).flatMap((p) => p.installs || (p.install ? [p.install] : [])).map(String)),
+      sameAs: new Map((ph?.phones || []).flatMap((p) => (p.installs || []).slice(1).map((i) => [String(i), String(p.install)]))),
+    }))
       .then((x) => { d = x; }).catch((e) => { err = String(e?.message || e).slice(0, 200); }),
     phones,
     storeTotals().then((x) => { store = x; }).catch(() => {}),
@@ -498,8 +504,15 @@ export default async function NotificationsPage({ searchParams }) {
   }
   const raw = Number(searchParams?.days);
   const range = PUSH_RANGES.includes(raw) && searchParams?.days != null ? raw : 30;
-  let d = null; let err = null;
-  try { d = await pushFor(cc, range); } catch (e) { err = String(e?.message || e).slice(0, 200); }
+  let d = null; let err = null; let ph = null;
+  // phones ON now: the SAME count as Allow notifications → ON (owner 2026-12-06: "Allow says 27,
+  // Overview says 22") — each phone once, team phones and quiet-only iPhones left out
+  await Promise.all([
+    pushFor(cc, range).then((x) => { d = x; }).catch((e) => { err = String(e?.message || e).slice(0, 200); }),
+    phonesForMany(pushCountries()).then((x) => { ph = x; }).catch(() => {}),
+  ]);
+  const here = ph ? phoneTotals(ph.phones.filter((p) => p.cc === cc)) : null;
+  const onHere = ph ? ph.phones.filter((p) => p.cc === cc && !p.team && p.status === 'on') : [];
   const period = range ? `Last ${range} days` : 'All time';
   const offTotal = d ? Object.values(d.phones.off).reduce((a, b) => a + b, 0) : 0;
   const on = !!d?.tracking?.since;
@@ -530,11 +543,18 @@ export default async function NotificationsPage({ searchParams }) {
                   sub={on ? `${pct(d.totals.opened, d.totals.trackedSent)} of ${fmt(d.totals.trackedSent)} sent since taps are counted` : 'Not counted yet: needs the app update'} />
               </div>
             </Card>
-            <Card title="Phones that can get notifications" sub="Right now. Signed in or not: a phone is added once it allows notifications (iPhones quietly at first open).">
+            <Card title="Phones with notifications ON" sub={`Right now, each phone counted once — the same numbers as the Allow notifications tab (ON). Team phones and quiet-only iPhones are left out.`}>
               <div className="p-5 grid grid-cols-2 sm:grid-cols-4 gap-4">
-                <Metric label="Phones registered" value={d.phones.registered} sub={`${fmt(d.phones.ios)} iPhone · ${fmt(d.phones.android)} Android`} />
-                <Metric label="People with an account" value={d.phones.people} />
-                <Metric label="Guest phones (no account)" value={d.phones.guests ?? 0} />
+                {here ? <>
+                  <Metric label={`Notifications ON — ${NAMES[cc] || cc.toUpperCase()}`} value={here.on} sub={`${fmt(here.onIos)} iPhone · ${fmt(here.onAndroid)} Android`} />
+                  <Metric label="Notifications ON — all countries" value={ph.totals.on} sub={`${fmt(ph.totals.onIos)} iPhone · ${fmt(ph.totals.onAndroid)} Android`} />
+                  <Metric label="With an account" value={new Set(onHere.filter((p) => p.userId).map((p) => p.userId)).size} sub={NAMES[cc] || cc.toUpperCase()} />
+                  <Metric label="Guest phones (no account)" value={onHere.filter((p) => !p.userId).length} sub={NAMES[cc] || cc.toUpperCase()} />
+                </> : <>
+                  <Metric label="Phones linked" value={d.phones.registered} sub={`${fmt(d.phones.ios)} iPhone · ${fmt(d.phones.android)} Android (the phone list didn’t load)`} />
+                  <Metric label="People with an account" value={d.phones.people} />
+                  <Metric label="Guest phones (no account)" value={d.phones.guests ?? 0} />
+                </>}
                 <Metric label="Guest → account" value={d.phones.fromGuest ?? 0}
                   sub={`allowed as a guest, then signed in · ${fmt(d.phones.fromGuestNewAccounts ?? 0)} created a new account`} />
                 <Metric label="Never got one" value={d.phones.neverNotified} sub="registered, nothing sent yet" />

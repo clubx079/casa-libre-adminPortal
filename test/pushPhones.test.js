@@ -101,3 +101,59 @@ describe('iPhone quiet notifications (owner 2026-12-06)', () => {
     expect(d.phones[0].steps[0].detail).toBe('Card → full alerts (were quiet) · After saving a listing');
   });
 });
+
+describe('one phone recorded as two installs at the first launch (owner 2026-12-06: Mónica twice)', () => {
+  const T = (m) => new Date(Date.parse('2026-12-05T23:00:00Z') + m * 60e3).toISOString();
+  const tok = (id, install, m, extra = {}) => ({ id, install_id: install, user_id: 'u1', platform: 'android', app_version: '1.4.0', enabled: true, created_at: T(m), last_seen_at: T(m), ...extra });
+  const nameOf = () => ({ name: 'Mónica García' });
+
+  it('the ping-only install and the linked install become one phone (ON)', () => {
+    const d = buildPhones({
+      pings: [{ install_id: 'A', platform: 'android', app_version: '1.4.0', user_id: 'u1', first_at: T(0), last_at: T(14) }],
+      tokens: [tok(1, 'B', 1, { last_seen_at: T(14) })], nameOf, now: NOW,
+    });
+    expect(d.phones).toHaveLength(1);
+    expect(d.phones[0].status).toBe('on');
+    expect(d.phones[0].installs).toEqual(['A', 'B']);
+    expect(d.totals.on).toBe(1);
+    expect(d.totals.notYet).toBe(0);
+  });
+
+  it('the split id kept on later launches (its pings start after the other stopped) still joins', () => {
+    const d = buildPhones({
+      pings: [
+        { install_id: 'A', platform: 'android', app_version: '1.4.0', first_at: T(0), last_at: T(5) },
+        { install_id: 'B', platform: 'android', app_version: '1.4.0', first_at: T(600), last_at: T(900) },
+      ],
+      tokens: [tok(1, 'B', 2, { user_id: null })], now: NOW,
+    });
+    expect(d.phones).toHaveLength(1);
+  });
+
+  it('two real phones stay two: each pinged before doing anything', () => {
+    const d = buildPhones({
+      pings: [
+        { install_id: 'A', platform: 'android', app_version: '1.4.0', first_at: T(0), last_at: T(14) },
+        { install_id: 'B', platform: 'android', app_version: '1.4.0', first_at: T(1), last_at: T(14) },
+      ],
+      tokens: [tok(1, 'B', 2, { user_id: null })], now: NOW,
+    });
+    expect(d.phones).toHaveLength(2);
+  });
+
+  it('never joins when two installs could fit, or a different account / phone system', () => {
+    const two = buildPhones({
+      pings: [
+        { install_id: 'A', platform: 'android', app_version: '1.4.0', first_at: T(0), last_at: T(3) },
+        { install_id: 'C', platform: 'android', app_version: '1.4.0', first_at: T(1), last_at: T(3) },
+      ],
+      tokens: [tok(1, 'B', 2, { user_id: null })], now: NOW,
+    });
+    expect(two.phones).toHaveLength(3);
+    const other = buildPhones({
+      pings: [{ install_id: 'A', platform: 'ios', app_version: '1.4.0', user_id: 'u2', first_at: T(0), last_at: T(3) }],
+      tokens: [tok(1, 'B', 2)], now: NOW,
+    });
+    expect(other.phones).toHaveLength(2);
+  });
+});

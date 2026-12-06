@@ -60,3 +60,28 @@ describe('catalog', () => {
     expect(infoFor('new_thing').label).toBe('New thing');
   });
 });
+
+// Casa Limpia partnership blast (2026-12-04): its own row + clicks per tracked link.
+describe('casa_limpia_partner campaign', () => {
+  const at = new Date(Date.now() - 3600e3).toISOString();
+  it('is a named broadcast with open/click rates and link clicks', () => {
+    const out = summarizeCampaigns({
+      logs: [
+        { automation_id: 'casa_limpia_partner', channel: 'email', status: 'sent', resend_id: 'r1', subject: 'Casa-Libre se une a Casa Limpia', created_at: at },
+        { automation_id: 'casa_limpia_partner', channel: 'email', status: 'sent', resend_id: 'r2', subject: 'Casa-Libre se une a Casa Limpia', created_at: at },
+      ],
+      resend: [{ id: 'r1', subject: 'Casa-Libre se une a Casa Limpia', last_event: 'clicked', created_at: at }, { id: 'r2', subject: 'Casa-Libre se une a Casa Limpia', last_event: 'delivered', created_at: at }],
+      linkClicks: [{ key: 'casa_limpia_partner', link: 'contact', clicks: 3, people: 2 }, { key: 'casa_limpia_partner', link: 'casa_limpia', clicks: 5, people: 4 }, { key: 'other', link: 'x', clicks: 0, people: 0 }],
+    });
+    const c = out.campaigns.find((x) => x.key === 'casa_limpia_partner');
+    expect(c.label).toBe('Casa Limpia partnership');
+    expect(c.group).toBe('broadcast');
+    expect(c.email.sent).toBe(2);
+    expect(c.email.openRate).toBeCloseTo(50);
+    expect(c.email.clickRate).toBeCloseTo(50);
+    expect(c.links).toEqual([
+      { link: 'casa_limpia', label: 'Casa Limpia link', clicks: 5, people: 4 },
+      { link: 'contact', label: 'Contact button', clicks: 3, people: 2 },
+    ]);
+  });
+});

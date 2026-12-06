@@ -6,7 +6,7 @@
 // Data: /api/users/activity + /emails + /whatsapp + /paywall, merged by lib/userTimeline.js.
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Mail, MessageCircle, Home, Trash2, Star, MessagesSquare, Eye, X } from 'lucide-react';
+import { Mail, MessageCircle, Home, Trash2, Star, MessagesSquare, Eye, X, Bell } from 'lucide-react';
 import { T, CARD } from '@/components/automations/ui';
 import { mergeTimeline, timelineCounts } from '@/lib/userTimeline';
 
@@ -32,6 +32,7 @@ const CHANNEL = {
   feedback: ['Feedback', Star, { background: T.warningSurface, color: T.warning }],
   activity: ['Paid listing', Home, { background: T.warningSurface, color: T.warning }],
   listing: ['Listing', Trash2, { background: T.dangerSurface, color: T.danger }],
+  notifications: ['Notifications', Bell, { background: T.infoSurface, color: T.info }],
 };
 const STEP_STATUS = {
   deleted: ['deleted', T.danger], paywall: ['payment step', T.warning], checkout: ['card form', T.info], paid: ['paid', T.success], gift: ['gift offered', T.info], gift_taken: ['gift taken', T.success], gift_lapsed: ['gift expired', T.textMuted],
@@ -170,7 +171,7 @@ function Item({ it, onAskWhy, asking, phone }) {
         <div className="flex items-center gap-1.5 flex-wrap">
           <Chip style={{ background: bg, color: fg }}>{it.whoLabel}</Chip>
           <ChannelChip ch={it.channel} />
-          <span className="text-[12px] font-semibold" style={{ color: T.textPrimary }}>{it.title}</span>
+          <span className="text-[12px] font-semibold" style={{ color: it.tone === 'good' ? T.success : it.tone === 'bad' ? T.danger : T.textPrimary }}>{it.title}</span>
           {it.stars ? <Stars n={it.stars} /> : null}
           {it.testSend ? <Chip style={{ background: T.bgSurface, color: T.textMuted }}>test send</Chip> : null}
           {it.reportId ? <a href={`/manager/${it.reportId}#emails`} className="text-[10.5px] underline underline-offset-2" style={{ color: T.textSecondary }}>report</a> : null}
@@ -261,7 +262,7 @@ export default function UserTimeline({ email, userId }) {
   const filters = [
     ['all', 'All'], ['whatsapp', 'WhatsApp'], ['email', 'Email'], ['feedback', 'Feedback'],
     ['who:them', 'From them'], ['who:ai', 'AI assistant'], ['who:team', 'Team'], ['who:manager', 'Admin Manager'],
-    ['activity', 'Paid listing'], ['listing', 'Deleted listings'],
+    ['activity', 'Paid listing'], ['listing', 'Deleted listings'], ['notifications', 'Notifications'],
   ].filter(([v]) => v === 'all' || counts[v]);
 
   return (

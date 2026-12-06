@@ -3,6 +3,7 @@
 // table, form field, stat tile. Own copy (from components/developers/ui.js) so Ads ships on its own.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { T, CARD } from '@/components/automations/ui';
+import { BUYER_ORIGIN } from '@/lib/buyerSite';
 
 // GET an /api/ads* URL → { data, error, loading, reload }. data.pending = migration 031 missing.
 export function useAdsData(url) {
@@ -97,5 +98,19 @@ export function Stat({ label, value, hint }) {
       <div className="text-[22px] font-bold tracking-head mt-1" style={{ color: T.textPrimary }}>{value}</div>
       {hint ? <div className="text-[11.5px] mt-0.5" style={{ color: T.textSecondary }}>{hint}</div> : null}
     </div>
+  );
+}
+
+// An ad's logo: "/casa-limpia/logo.svg" lives on the country's website.
+export const absLogo = (country, u) => (u && u.startsWith('/') ? `${BUYER_ORIGIN[country] || BUYER_ORIGIN.py}${u}` : u);
+
+export function Logo({ src, size = 'md' }) {
+  if (!src) return null;
+  const box = size === 'sm' ? 'w-[52px] h-[36px]' : 'w-[64px] h-[44px]';
+  return (
+    <span className={`inline-flex items-center justify-center ${box} shrink-0 rounded-[10px] bg-white p-1.5`} style={{ border: `1px solid ${T.borderLight}` }}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={src} alt="" className="max-w-full max-h-full object-contain" />
+    </span>
   );
 }

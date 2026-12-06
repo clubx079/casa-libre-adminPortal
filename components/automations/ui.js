@@ -56,7 +56,9 @@ export function Pill({ tone = 'neutral', children }) {
 export function Banner({ tone = 'error', children }) {
   const style = tone === 'warning'
     ? { background: T.warningSurface, color: T.textBody, border: `1px solid ${T.borderLight}` }
-    : { background: '#FBEDE9', color: '#8A2B16' };
+    : tone === 'info'
+      ? { background: T.infoSurface, color: T.info, border: `1px solid ${T.borderLight}` }
+      : { background: '#FBEDE9', color: '#8A2B16' };
   return <div className="text-xs px-4 py-3 rounded-[14px]" style={style}>{children}</div>;
 }
 

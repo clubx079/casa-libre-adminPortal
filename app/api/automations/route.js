@@ -10,6 +10,8 @@
 //                        creates its row + the default email (lib/referralPromoAdmin.js).
 //                        id 'profile_personalization' (personalize your profile): the first
 //                        save creates its row + two default emails (lib/profileNudgeAdmin.js).
+//                        id 'profile_bonus' (complete your profile → +1 free listing): a save
+//                        creates the row if missing; no default emails (lib/profileBonusAdmin.js).
 import { NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
 import { dbFor } from '@/lib/db';
@@ -24,6 +26,7 @@ import { PROMO_ID, PROMO_TEMPLATE, promoConfig, promoCounts, promoScheduleText, 
 import { REFERRALS_ID, referralConfig } from '@/lib/referrals/core';
 import { selectAll } from '@/lib/selectAll';
 import { PROFILE_NUDGE_ID, profileNudgeConfig, profileNudgeStepCounts, saveProfileNudge } from '@/lib/profileNudgeAdmin';
+import { PROFILE_BONUS_ID, profileBonusConfig, profileBonusStats, saveProfileBonus } from '@/lib/profileBonusAdmin';
 import { PHOTO_FACE_ID, PHOTO_WRONG_ID, photoFaceConfig, photoFaceStepCounts, photoWrongConfig, photoWrongCounts, savePhotoFace } from '@/lib/photoFaceAdmin';
 
 export const runtime = 'nodejs';
@@ -143,6 +146,16 @@ async function payload(db) {
     const logs = pa ? await db.select('email_log', `select=dedupe_key&automation_id=eq.${PROFILE_NUDGE_ID}&status=in.(sent,delivered,read)&order=created_at.desc&limit=10000&${EMAIL_ONLY}`).catch(() => []) : [];
     profileNudge = { setUp: !!pa, settings: profileNudgeConfig(pa || null), sent: logs.length, perStep: profileNudgeStepCounts(logs) };
   } catch { profileNudge = null; }
+  // "Complete your profile → +1 free listing" — the row is seeded per DB; defaults shown if missing.
+  let profileBonus = null;
+  try {
+    const [ba] = await db.select('automations', `select=*&id=eq.${PROFILE_BONUS_ID}&limit=1`);
+    const [bRuns, bLogs] = ba ? await Promise.all([
+      selectAll(db, 'automation_runs', `select=id,status,skip_reason&automation_id=eq.${PROFILE_BONUS_ID}&order=id.asc`).catch(() => []),
+      selectAll(db, 'email_log', `select=id,dedupe_key&automation_id=eq.${PROFILE_BONUS_ID}&status=in.(sent,delivered,read)&order=id.asc&${EMAIL_ONLY}`).catch(() => []),
+    ]) : [[], []];
+    profileBonus = { setUp: !!ba, settings: profileBonusConfig(ba || null), ...profileBonusStats(bRuns, bLogs) };
+  } catch { profileBonus = null; }
   // "Show your face" (lib/photoFaceAdmin.js): logo / text photo → emails until it's a real photo
   let photoFace = null;
   try {
@@ -181,6 +194,7 @@ async function payload(db) {
     saves,
     referralPromo,
     profileNudge,
+    profileBonus,
     photoFace,
     templates,
     stats: automationStats(runs, payments),
@@ -284,6 +298,12 @@ export async function PUT(req) {
       if (!v.ok) return NextResponse.json({ error: 'invalid', errors: v.errors }, { status: 400 });
       return NextResponse.json({ ...(await payload(db)), country: activeCountry() });
     }
+    if (body.id === PROFILE_BONUS_ID) {
+      const { id, ...patch } = body;
+      const v = await saveProfileBonus(db, patch);
+      if (!v.ok) return NextResponse.json({ error: 'invalid', errors: v.errors }, { status: 400 });
+      return NextResponse.json({ ...(await payload(db)), country: activeCountry() });
+    }
     if (body.id === NO_LISTING_AUTOMATION_ID) {
       const { id, ...patch } = body;
       const v = await saveNoListing(db, patch);
@@ -298,6 +318,10 @@ export async function PUT(req) {
     const next = { ...current, ...v.value };
     if (next.enabled && (!next.gift_template_id || !next.reminder_template_id)) {
       return NextResponse.json({ error: 'invalid', errors: { enabled: 'Pick a template for both emails before switching it on.' } }, { status: 400 });
+    }
+    // "Selected offer" mode (milestones set) also sends the confirmation email (template_id).
+    if (next.enabled && Array.isArray(next.milestones) && !next.template_id) {
+      return NextResponse.json({ error: 'invalid', errors: { enabled: 'Pick the confirmation email before switching on the selected offer.', template_id: 'Pick the confirmation email.' } }, { status: 400 });
     }
     await db.update('automations', `id=eq.${q(AUTOMATION_ID)}`, { ...v.value, updated_at: new Date().toISOString() }, { returning: 'minimal' });
     return NextResponse.json({ ...(await payload(db)), country: activeCountry() });

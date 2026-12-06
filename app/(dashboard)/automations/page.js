@@ -10,7 +10,8 @@ import { EmailPreviewButton } from '@/components/automations/TemplatePreview';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { T, PageHeader, Banner, PendingMigration } from '@/components/automations/ui';
-import { stepsFromHours, stepLabel } from '@/lib/automationAdmin';
+import { stepsFromHours, stepLabel, selectedOffer } from '@/lib/automationAdmin';
+import { creditText } from '@/lib/profileBonusAdmin';
 import { profileStepFromHours, profileStepLabel, PROFILE_STEPS } from '@/lib/profileNudgeAdmin';
 import { photoFaceStepFromHours, photoFaceStepLabel, photoWrongStepLabel, PHOTO_FACE_STEPS } from '@/lib/photoFaceAdmin';
 import { useDialog } from '@/components/Dialog';
@@ -34,6 +35,7 @@ export default function AutomationsPage() {
   const [rform, setRform] = useState(null);   // "Promote the referral program"
   const [prform, setPrform] = useState(null);  // "Personalize your profile"
   const [faform, setFaform] = useState(null);  // "Show your face"
+  const [pbform, setPbform] = useState(null);  // "Complete your profile → +1 free listing"
   const { dialog, confirm } = useDialog();
   // "Switch … on?\n\nwhat happens" → the admin dialog (title + text), Switch on / Switch off.
   const ask = (text) => {
@@ -50,7 +52,10 @@ export default function AutomationsPage() {
   function apply(j) {
     setData(j);
     const a = j.automation;
-    setForm({ wait_days: a.wait_days, free_days: a.free_days, remind_days_before: a.remind_days_before, first_tier_count: a.first_tier_count, later_free_days: a.later_free_days, free_tiers: Array.isArray(a.free_tiers) ? a.free_tiers.map((t) => ({ sellers: t.sellers, days: t.days })) : undefined, gift_template_id: a.gift_template_id || '', reminder_template_id: a.reminder_template_id || '' });
+    // selected = "selected offer" mode (milestones = [credit_days, every_hours, max_sends]); else the old first-listing mode
+    const so = selectedOffer(a);
+    setForm({ wait_days: a.wait_days, free_days: a.free_days, remind_days_before: a.remind_days_before, first_tier_count: a.first_tier_count, later_free_days: a.later_free_days, free_tiers: Array.isArray(a.free_tiers) ? a.free_tiers.map((t) => ({ sellers: t.sellers, days: t.days })) : undefined, gift_template_id: a.gift_template_id || '', reminder_template_id: a.reminder_template_id || '',
+      selected: so.selected, credit_days: so.creditDays, every_hours: so.everyHours, max_sends: so.maxSends, template_id: a.template_id || '' });
     const v = j.views?.automation;
     setVform(v ? { milestones: (v.milestones || []).join(', '), template_id: v.template_id || '' } : null);
     const d = j.drafts?.automation;
@@ -78,6 +83,8 @@ export default function AutomationsPage() {
       wrongSteps: (fws?.steps || [2, 48, 168]).map(photoFaceStepFromHours),
       wrongTemplateId: fws?.templateId || '', wrongReminderTemplateId: fws?.reminderTemplateId || '', keptTemplateId: fws?.keptTemplateId || '',
     } : null);
+    const pbs = j.profileBonus?.settings;
+    setPbform(pbs ? { waitDays: pbs.waitDays, everyHours: pbs.everyHours, maxSends: pbs.maxSends, creditDays: pbs.creditDays, templateId: pbs.templateId || '', reminderTemplateId: pbs.reminderTemplateId || '', giftTemplateId: pbs.giftTemplateId || '' } : null);
     const ss = j.saves?.settings;
     setSform(ss ? { milestones: (ss.milestones || []).join(', '), template_id: ss.templateId || '' } : null);
   }
@@ -96,7 +103,7 @@ export default function AutomationsPage() {
 
   async function put(which, patch, okText) {
     setErrors({}); setNotice(''); setError('');
-    const body = which === 'views' ? { id: 'listing_views_milestone', ...patch } : which === 'drafts' ? { id: 'draft_reminders', ...patch } : which === 'dups' ? { id: 'duplicate_listings', ...patch } : which === 'deleted' ? { id: 'listing_deleted', ...patch } : which === 'nolist' ? { id: 'no_listing_nudge', ...patch } : which === 'held' ? { id: 'listing_held', ...patch } : which === 'saves' ? { id: 'listing_saves_milestone', ...patch } : which === 'pay' ? { id: 'payment_followup', ...patch } : which === 'promo' ? { id: 'referral_promo', ...patch } : which === 'profile' ? { id: 'profile_personalization', ...patch } : which === 'face' ? { id: 'profile_photo_face', ...patch } : patch;
+    const body = which === 'views' ? { id: 'listing_views_milestone', ...patch } : which === 'drafts' ? { id: 'draft_reminders', ...patch } : which === 'dups' ? { id: 'duplicate_listings', ...patch } : which === 'deleted' ? { id: 'listing_deleted', ...patch } : which === 'nolist' ? { id: 'no_listing_nudge', ...patch } : which === 'held' ? { id: 'listing_held', ...patch } : which === 'saves' ? { id: 'listing_saves_milestone', ...patch } : which === 'pay' ? { id: 'payment_followup', ...patch } : which === 'promo' ? { id: 'referral_promo', ...patch } : which === 'profile' ? { id: 'profile_personalization', ...patch } : which === 'face' ? { id: 'profile_photo_face', ...patch } : which === 'pbonus' ? { id: 'profile_bonus', ...patch } : patch;
     const res = await fetch('/api/automations', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     const j = await res.json();
     if (res.status === 400 && j.errors) { setErrors({ [which]: j.errors }); setError(j.errors.enabled || 'Fix the highlighted fields.'); return false; }
@@ -115,15 +122,33 @@ export default function AutomationsPage() {
   const setF = (k) => (v) => setForm((f) => ({ ...f, [k]: v }));
   const hasTiers = a.first_tier_count !== undefined && a.later_free_days !== undefined;   // migration 009
   const hasTierList = Array.isArray(a.free_tiers);   // migration 010
-  const dirty = ['wait_days', 'free_days', 'remind_days_before', 'first_tier_count', 'later_free_days', 'gift_template_id', 'reminder_template_id']
+  const savedSo = selectedOffer(a);
+  const sel = !!form.selected;
+  const dirty = ['wait_days', 'free_days', 'remind_days_before', 'first_tier_count', 'later_free_days', 'gift_template_id', 'reminder_template_id', 'template_id']
     .some((k) => String(form[k] ?? '') !== String(a[k] ?? ''))
+    || sel !== savedSo.selected
+    || (sel && (String(form.credit_days) !== String(savedSo.creditDays) || String(form.every_hours) !== String(savedSo.everyHours) || String(form.max_sends) !== String(savedSo.maxSends)))
     || (hasTierList && JSON.stringify(form.free_tiers || []) !== JSON.stringify((a.free_tiers || []).map((t) => ({ sellers: t.sellers, days: t.days }))));
   // Only send the tier list once the column exists; before that the single-tier fields apply.
-  const firstPatch = () => { const { free_tiers, ...rest } = form; return hasTierList ? { ...rest, free_tiers } : rest; };
+  // milestones: [credit_days, every_hours, max_sends] in "selected offer" mode, null = the old mode.
+  const firstPatch = () => {
+    const { free_tiers, selected, credit_days, every_hours, max_sends, ...rest } = form;
+    const out = { ...rest, milestones: selected ? [credit_days, every_hours, max_sends] : null };
+    return hasTierList ? { ...out, free_tiers } : out;
+  };
+  // Switching to the selected offer starts at 7 days after sign-up (unless it was saved that way).
+  const pickMode = (selected) => setForm((f) => ({ ...f, selected, wait_days: selected === savedSo.selected ? a.wait_days : selected ? 7 : f.wait_days }));
+  const st = data.stats || {};
+  const firstStats = [
+    st.offered ? `${st.offered} open ${st.offered === 1 ? 'offer' : 'offers'}${st.selected && st.selected !== st.offered ? ` (${st.selected} selected)` : ''}` : '',
+    st.gifted ? `${st.gifted} claimed${st.creditOnly ? ` (${st.creditOnly} free listing credit only, no listing yet)` : ''}` : '',
+    st.notClaimed ? `${st.notClaimed} not claimed` : '',
+  ].filter(Boolean).join(' · ');
 
   const toggleFirst = async () => {
     const on = !a.enabled;
-    if (on && !(await ask('Switch the automation on?\n\nOnly sellers whose FIRST listing is published from now on get the free home display and the emails. Nobody who already published is affected.'))) return;
+    if (on && savedSo.selected && !(await ask(`Switch the automation on?\n\nVerified users get the selected offer (Verified badge + home page for their listing, plus 1 free listing) ${a.wait_days} ${a.wait_days === 1 ? 'day' : 'days'} after they sign up, then a follow-up every ${savedSo.everyHours} hours until they claim it, up to ${savedSo.maxSends} emails. People with no listing yet are invited to list. People who already got the old first-listing email keep their old flow.`))) return;
+    if (on && !savedSo.selected && !(await ask('Switch the automation on?\n\nOnly sellers whose FIRST listing is published from now on get the free home display and the emails. Nobody who already published is affected.'))) return;
     if (!on && !(await ask('Switch the automation off?\n\nNobody new gets the gift. Sellers already on free display keep it until it ends, but won’t get the reminder email.'))) return;
     run('first', 'toggle', () => put('first', { enabled: on }, on ? 'First listing automation is on.' : 'First listing automation is off.'));
   };
@@ -298,29 +323,9 @@ This also creates the two default emails (Spanish) — edit them in Email templa
   const nPerStep = nl?.perStep || {};
   const nStats = nl?.sent ? ` ${nl.sent.toLocaleString('en-US')} sent so far${nPerStep['2'] ? ` (welcome: ${nPerStep['1'] || 0} · second: ${nPerStep['2']})` : ''}.` : '';
 
-  return (
-    <div className="space-y-5">
-      {dialog}
-      <PageHeader title="Automations" sub="Emails and rewards that run on their own, checked every hour." />
-      {error && <Banner>{error}</Banner>}
-      {notice && <div className="text-xs px-4 py-3 rounded-[14px]" style={{ background: T.successSurface, color: T.success }}>{notice}</div>}
-
-      <AutomationCard
-        title="First listing → free home display"
-          channelId="first_listing_free_home"
-        description="A thank-you for a seller’s first listing: free days on the home page, then an offer to extend for US$20."
-        enabled={a.enabled} enabledAt={a.enabled_at} busy={busy.first}
-        onToggle={toggleFirst} dirty={dirty} onSave={() => run('first', 'save', () => put('first', firstPatch(), 'Changes saved.'))}
-        footnote="Paid home listings always come first; free ones only fill empty home slots. After the free days the listing stays live, just not on the home page."
-      >
-        <StepCard n={1} kind="Trigger" title="A seller publishes their first listing" />
-        <Connector />
-        <StepCard n={2} kind="Wait" title="Wait before the gift">
-          <DayField value={form.wait_days} onChange={setF('wait_days')} min={0} max={60} error={e1.wait_days} suffix="days" />
-        </StepCard>
-        <Connector />
-        <StepCard n={3} kind="Gift" title="Free home display + thank-you email">
-          {hasTierList ? (
+  // The home-display tiers (shown in the gift step, or the claim step of the selected offer).
+  const tierBlock = (
+    hasTierList ? (
             <TierList tiers={form.free_tiers || []} later={form.later_free_days} errors={e1}
               onChange={(list) => setForm((f) => ({ ...f, free_tiers: list }))} onLater={setF('later_free_days')} />
           ) : hasTiers ? (
@@ -341,16 +346,131 @@ This also creates the two default emails (Spanish) — edit them in Email templa
               <DayField value={form.free_days} onChange={setF('free_days')} min={1} max={365} error={e1.free_days} suffix="days on the home page" />
               <p className="text-[11px]" style={{ color: T.textMuted }}>Apply <span className="font-mono">migrations/009_first_listing_tiers.sql</span> (buyer portal repo) to set “first 25 get 30 days, then 7 days”.</p>
             </>
-          )}
-          <TemplatePicker label="Email sent" value={form.gift_template_id} templates={data.templates} onChange={setF('gift_template_id')} />
+          )
+  );
+  // "Complete your profile → +1 free listing" (lib/profileBonusAdmin.js)
+  const pb = data.profileBonus;
+  const pbs = pb?.settings;
+  const ePb = errors.pbonus || {};
+  const PB_KEYS = ['waitDays', 'everyHours', 'maxSends', 'creditDays', 'templateId', 'reminderTemplateId', 'giftTemplateId'];
+  const pbDirty = !!(pbs && pbform && PB_KEYS.some((k) => String(pbform[k] ?? '') !== String(pbs[k] ?? '')));
+  const pbPatch = () => pbform && ({ ...pbform, waitDays: rNum(pbform.waitDays), everyHours: rNum(pbform.everyHours), maxSends: rNum(pbform.maxSends), creditDays: rNum(pbform.creditDays) });
+  const togglePbonus = async () => {
+    const on = !pbs.enabled;
+    if (on && !(await ask(`Switch "Complete your profile → +1 free listing" on?\n\nVerified users whose profile isn’t complete get an email ${pbs.waitDays} ${pbs.waitDays === 1 ? 'day' : 'days'} after sign-up (people who signed up earlier: at the next run), then every ${pbs.everyHours} hours, up to ${pbs.maxSends} emails. When they complete it they get 1 free listing (${creditText(pbs.creditDays)}) and the confirmation email. Never sent again once claimed.`))) return;
+    run('pbonus', 'toggle', () => put('pbonus', pb.setUp ? { enabled: on } : { ...pbPatch(), enabled: on }, on ? '“Complete your profile → +1 free listing” is on.' : '“Complete your profile → +1 free listing” is off.'));
+  };
+  const pbPer = pb?.perStep || {};
+  const pbStats = pb ? [
+    pb.sent ? `${pb.sent.toLocaleString('en-US')} sent${Object.keys(pbPer).length > 1 ? ` (${Object.keys(pbPer).sort((x, y) => x - y).map((k) => `#${k}: ${pbPer[k]}`).join(' · ')})` : ''}` : '',
+    pb.open ? `${pb.open} open ${pb.open === 1 ? 'offer' : 'offers'}` : '',
+    pb.claimed ? `${pb.claimed} claimed${pb.confirmations ? ` (${pb.confirmations} confirmations sent)` : ''}` : '',
+    pb.notClaimed ? `${pb.notClaimed} not claimed` : '',
+  ].filter(Boolean).join(' · ') : '';
+
+  return (
+    <div className="space-y-5">
+      {dialog}
+      <PageHeader title="Automations" sub="Emails and rewards that run on their own, checked every hour." />
+      {error && <Banner>{error}</Banner>}
+      {notice && <div className="text-xs px-4 py-3 rounded-[14px]" style={{ background: T.successSurface, color: T.success }}>{notice}</div>}
+
+      <AutomationCard
+        title="First listing → free home display"
+          channelId="first_listing_free_home"
+        description={sel
+          ? 'A selected offer about a week after sign-up: the Verified badge + home page for their listing, plus one free listing. People with no listing yet are invited to list. Follow-ups until they claim it, then a confirmation email.'
+          : 'A thank-you for a seller’s first listing: free days on the home page, then an offer to extend for US$20.'}
+        enabled={a.enabled} enabledAt={a.enabled_at} busy={busy.first}
+        onToggle={toggleFirst} dirty={dirty} onSave={() => run('first', 'save', () => put('first', firstPatch(), 'Changes saved.'))}
+        footnote={`Paid home listings always come first; free ones only fill empty home slots. After the free days the listing stays live, just not on the home page.${sel ? ' Selected offer: verified accounts that signed up up to 14 days before the wait; people who already got the old first-listing email keep their old flow. The free listing credit is used only when the month’s free listings are used up.' : ''}${firstStats ? ` ${firstStats}.` : ''}`}
+      >
+        <StepCard n={1} kind="Trigger" title={sel ? 'A verified user signed up (selected offer)' : 'A seller publishes their first listing'}>
+          <div className="space-y-1.5" role="radiogroup" aria-label="When the gift is offered">
+            <label className="flex items-start gap-2 text-[12px] cursor-pointer" style={{ color: T.textBody }}>
+              <input type="radio" name="first-mode" className="mt-0.5" checked={sel} onChange={() => pickMode(true)} data-testid="first-mode-selected" />
+              <span>When: {sel ? form.wait_days : 7} days after sign-up — selected offer (badge + 1 free listing)</span>
+            </label>
+            <label className="flex items-start gap-2 text-[12px] cursor-pointer" style={{ color: T.textBody }}>
+              <input type="radio" name="first-mode" className="mt-0.5" checked={!sel} onChange={() => pickMode(false)} data-testid="first-mode-first" />
+              <span>After the first listing (old)</span>
+            </label>
+          </div>
         </StepCard>
         <Connector />
-        <StepCard n={4} kind="Reminder" title="Ending-soon email with the pay button">
+        <StepCard n={2} kind="Wait" title={sel ? 'Wait after sign-up' : 'Wait before the gift'}>
+          <DayField value={form.wait_days} onChange={setF('wait_days')} min={0} max={60} error={e1.wait_days} suffix={sel ? 'days after sign-up' : 'days'} />
+        </StepCard>
+        <Connector />
+        {sel ? (
+          <>
+            <StepCard n={3} kind="Offer" title="Offer email, then follow-ups until they claim">
+              <DayField value={form.every_hours} onChange={setF('every_hours')} min={1} max={720} error={e1.every_hours} suffix="hours between follow-ups" />
+              <DayField value={form.max_sends} onChange={setF('max_sends')} min={1} max={30} error={e1.max_sends} suffix={Number(form.max_sends) === 1 ? 'email at most' : 'emails at most'} />
+              {e1.milestones ? <p className="text-[11px]" style={{ color: T.danger }}>{e1.milestones}</p> : null}
+              <TemplatePicker label="Offer email (first + follow-ups)" value={form.gift_template_id} templates={data.templates} onChange={setF('gift_template_id')} />
+              <p className="text-[11px] leading-snug" style={{ color: T.textMuted }}>
+                <span className="font-mono">{'{{claim_url}}'}</span> = the claim button, <span className="font-mono">{'{{listing_line}}'}</span> = what happens to their listing (has one / not yet), <span className="font-mono">{'{{reminder_line}}'}</span> = empty on the first email, <span className="font-mono">{'{{credit_days}}'}</span> = how long the free listing lasts.
+              </p>
+            </StepCard>
+            <Connector />
+            <StepCard n={4} kind="Claim" title="They claim it: badge + home page for their listing, and 1 free listing">
+              {tierBlock}
+              <DayField value={form.credit_days} onChange={setF('credit_days')} min={1} max={365} error={e1.credit_days} suffix="days the free listing credit lasts" />
+              <TemplatePicker label="Confirmation email (after they claim)" value={form.template_id} templates={data.templates} onChange={setF('template_id')} error={e1.template_id} />
+              <p className="text-[11px] leading-snug" style={{ color: T.textMuted }}>No listing yet: they get the credit now, and the badge goes on the first listing they publish before it ends. <span className="font-mono">{'{{credit_until}}'}</span> = the credit’s last day.</p>
+            </StepCard>
+          </>
+        ) : (
+          <StepCard n={3} kind="Gift" title="Free home display + thank-you email">
+            {tierBlock}
+            <TemplatePicker label="Email sent" value={form.gift_template_id} templates={data.templates} onChange={setF('gift_template_id')} />
+          </StepCard>
+        )}
+        <Connector />
+        <StepCard n={sel ? 5 : 4} kind="Reminder" title="Ending-soon email with the pay button">
           <DayField value={form.remind_days_before} onChange={setF('remind_days_before')} min={1} max={60} error={e1.remind_days_before} suffix="days before the end" />
           {Number(form.remind_days_before) === 1 && <p className="text-[11px]" style={{ color: T.textMuted }}>Sent on the last day — e.g. day 6 of a 7-day gift.</p>}
           <TemplatePicker label="Email sent" value={form.reminder_template_id} templates={data.templates} onChange={setF('reminder_template_id')} />
         </StepCard>
       </AutomationCard>
+
+      {pbs && pbform ? (
+        <AutomationCard
+          title="Complete your profile → +1 free listing"
+          channelId="profile_bonus"
+          description={`Every ${pbform.everyHours || pbs.everyHours} hours to verified users whose profile isn’t complete (photo or logo, first + last name, title or company, confirmed WhatsApp), up to ${pbform.maxSends || pbs.maxSends} emails. When they complete it: +1 free listing (${Number(pbform.creditDays) === 0 ? 'this month only' : `for ${pbform.creditDays} days`}) and a confirmation email. Stops once claimed.`}
+          enabled={pbs.enabled} enabledAt={pbs.enabledAt} busy={busy.pbonus}
+          onToggle={togglePbonus} dirty={pbDirty || !pb.setUp}
+          onSave={() => run('pbonus', 'save', () => put('pbonus', pbPatch(), 'Changes saved.'))}
+          footnote={`Any sign-up date. Skipped: people who unsubscribed or bounced, and (for that hour) anyone who got another Casa-Libre email in the last 20 hours. One bonus per person, ever.${pb.setUp ? '' : ' Not set up for this country yet: saving creates it (no default emails — pick them first).'}${pbStats ? ` ${pbStats}.` : ''}`}
+        >
+          <StepCard n={1} kind="Trigger" title="A verified user whose profile isn’t complete" />
+          <Connector />
+          <StepCard n={2} kind="Wait" title="First email this long after sign-up">
+            <DayField value={pbform.waitDays} onChange={(v) => setPbform((f) => ({ ...f, waitDays: v }))} min={0} max={60} error={ePb.waitDays} suffix="days after sign-up" />
+          </StepCard>
+          <Connector />
+          <StepCard n={3} kind="Emails" title="Then again until they complete it">
+            <DayField value={pbform.everyHours} onChange={(v) => setPbform((f) => ({ ...f, everyHours: v }))} min={1} max={720} error={ePb.everyHours} suffix="hours between emails" />
+            <DayField value={pbform.maxSends} onChange={(v) => setPbform((f) => ({ ...f, maxSends: v }))} min={1} max={30} error={ePb.maxSends} suffix={Number(pbform.maxSends) === 1 ? 'email at most' : 'emails at most'} />
+            <TemplatePicker label="First email" value={pbform.templateId} templates={data.templates} onChange={(v) => setPbform((f) => ({ ...f, templateId: v }))} error={ePb.templateId} />
+            <TemplatePicker label="Follow-up emails" value={pbform.reminderTemplateId} templates={data.templates} onChange={(v) => setPbform((f) => ({ ...f, reminderTemplateId: v }))} error={ePb.reminderTemplateId} />
+            <p className="text-[11px] leading-snug" style={{ color: T.textMuted }}>
+              <span className="font-mono">{'{{settings_url}}'}</span> = Settings → profile, <span className="font-mono">{'{{progress_line}}'}</span> = how far they got.
+            </p>
+          </StepCard>
+          <Connector />
+          <StepCard n={4} kind="Reward" title="Profile complete: +1 free listing and a confirmation">
+            <DayField value={pbform.creditDays} onChange={(v) => setPbform((f) => ({ ...f, creditDays: v }))} min={0} max={365} error={ePb.creditDays} suffix="days the free listing lasts" />
+            <p className="text-[11px]" style={{ color: T.textMuted }}>0 = until the end of this month (local time). Now: {creditText(pbform.creditDays === '' ? 0 : pbform.creditDays)}.</p>
+            <TemplatePicker label="Confirmation email" value={pbform.giftTemplateId} templates={data.templates} onChange={(v) => setPbform((f) => ({ ...f, giftTemplateId: v }))} error={ePb.giftTemplateId} />
+            <p className="text-[11px] leading-snug" style={{ color: T.textMuted }}>
+              <span className="font-mono">{'{{publish_url}}'}</span> = the button to list, <span className="font-mono">{'{{credit_until}}'}</span> = the free listing’s last day.
+            </p>
+          </StepCard>
+        </AutomationCard>
+      ) : null}
 
       {va && vform ? (
         <AutomationCard

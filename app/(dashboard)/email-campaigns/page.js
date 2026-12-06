@@ -70,6 +70,13 @@ function Row({ c }) {
           {c.href ? <Link href={c.href} className="text-[11.5px] text-ink/45 hover:text-ink underline decoration-ink/15 underline-offset-2">Manage</Link> : null}
         </div>
         <p className="text-[12px] text-ink/55 mt-0.5">{c.about}</p>
+        {c.links?.length ? (
+          <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1">
+            {c.links.map((l) => (
+              <span key={l.link} className="text-[12px] text-ink/75"><b className="text-ink tabular-nums">{fmt(l.clicks)}</b> {l.label} clicks <span className="text-ink/45">({fmt(l.people)} {l.people === 1 ? 'person' : 'people'})</span></span>
+            ))}
+          </div>
+        ) : null}
         {c.subjects.length ? (
           <details className="mt-1.5 group">
             <summary className="text-[12px] font-medium text-ink/60 cursor-pointer select-none hover:text-ink">What we sent ({c.subjects.length}): click one to see it</summary>

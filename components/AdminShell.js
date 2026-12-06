@@ -43,7 +43,8 @@ const GROUPS = [
     ['/ai-usage', 'AI usage', 'chart'],
   ] },
   { key: 'ads', label: 'Ads', icon: 'chart', items: [
-    ['/ads', 'Performance', 'chart'],
+    ['/ads', 'Overview', 'chart'],
+    ['/ads/advertisers', 'Advertisers', 'users'],
     ['/ads/settings', 'Settings', 'bolt'],
   ] },
   { key: 'developers', label: 'Developers', icon: 'home', items: [
@@ -59,6 +60,7 @@ const GROUPS = [
   { key: 'app', label: 'Mobile app', icon: 'phone', items: [
     ['/app-installs', 'App installs', 'phone'],
     ['/app-updates', 'App updates', 'phone'],
+    ['/notifications', 'Notifications', 'bell'],
   ] },
   { key: 'data', label: 'Scrapers & jobs', icon: 'scrape', items: [
     ['/scrape', 'Scrapers', 'scrape'],

@@ -48,6 +48,7 @@ const GROUPS = [
   ] },
   { key: 'developers', label: 'Developers', icon: 'home', items: [
     ['/developers', 'Approvals', 'shield'],
+    ['/developers/leads', 'New development leads', 'users'],
     ['/developers/accounts', 'Developer accounts', 'users'],
     ['/developers/plans', 'Plans, prices & coupons', 'card'],
   ] },

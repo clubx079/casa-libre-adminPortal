@@ -76,7 +76,7 @@ export function ResultPanel({ result, onClose }) {
 }
 
 // Links between the three Developer pages.
-const NAV = [['/developers', 'Approvals'], ['/developers/accounts', 'Developer accounts'], ['/developers/plans', 'Plans, prices & coupons']];
+const NAV = [['/developers', 'Approvals'], ['/developers/leads', 'New development leads'], ['/developers/accounts', 'Developer accounts'], ['/developers/plans', 'Plans, prices & coupons']];
 export function DevNav() {
   const path = usePathname();
   return (

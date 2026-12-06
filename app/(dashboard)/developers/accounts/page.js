@@ -2,14 +2,17 @@
 // Developer packages → Developer accounts (active country). Every developer with their plan,
 // subscription, projects, WhatsApp enquiries and invoices; click a row for the full account.
 // Bank transfers: create the invoice (amount from the subscription's quote), mark it paid (period +
-// activation), or void it. Also: the sponsored zone, suspend / reactivate.
+// activation), or void it — an 'upgrade' invoice moves the developer to the new plan. Also: the
+// sponsored zone, suspend / reactivate, delete the account (owner 2026-12-07). Paused projects and
+// pending downgrades (migration 039) are shown; deleted accounts only with "Show deleted".
 import { useMemo, useState } from 'react';
 import { Search, Building2 } from 'lucide-react';
 import { T, CARD, PageHeader, Pill, fmtDate, inputCls, btnPrimary, btnSecondary, Banner } from '@/components/automations/ui';
 import { useDialog } from '@/components/Dialog';
-import { COUNTRY_NAMES, DEV_STATUS, PROJECT_STATUS, SUB_STATUS, INVOICE_STATUS, STAGE_LABEL, fmtUsd } from '@/lib/devpackAdmin';
+import { COUNTRY_NAMES, DEV_STATUS, PROJECT_STATUS, SUB_STATUS, INVOICE_STATUS, STAGE_LABEL, fmtUsd, pausedLabel, invoiceReasonLabel } from '@/lib/devpackAdmin';
 import {
   DevNav, CountryTag, useToast, Toast, Drawer, TableBox, Field, InfoList, Section, Stat, useDevData, devCall, PendingSetup, ResultPanel,
+  Pending039, deletePrompt, emailLine, errorText,
 } from '@/components/developers/ui';
 
 const StatusPill = ({ map, s }) => { const [tone, label] = map[s] || ['neutral', s || '—']; return <Pill tone={tone}>{label}</Pill>; };
@@ -23,6 +26,7 @@ const NEXT_INVOICE_ERR = {
 export default function DeveloperAccountsPage() {
   const { data, error, loading, reload } = useDevData('/api/developers?view=accounts');
   const [q, setQ] = useState('');
+  const [showDeleted, setShowDeleted] = useState(false);
   const [openId, setOpenId] = useState(null);
   const [invoiceNote, setInvoiceNote] = useState(null);   // string while the invoice form is open
   const [zone, setZone] = useState(null);                 // { zone, zoneCity } while editing
@@ -32,16 +36,20 @@ export default function DeveloperAccountsPage() {
   const { dialog, prompt, confirm } = useDialog();
 
   const country = data?.country;
-  const devs = useMemo(() => data?.developers || [], [data]);
+  const allDevs = useMemo(() => data?.developers || [], [data]);
+  const deletedCount = allDevs.filter((d) => d.status === 'deleted').length;
+  // deleted accounts are hidden from the normal list (and from the totals above it)
+  const devs = useMemo(() => allDevs.filter((d) => d.status !== 'deleted'), [allDevs]);
   const needle = q.trim().toLowerCase();
-  const rows = devs.filter((d) => !needle || [d.brand, d.legal_name, d.contact_email, d.userEmail, d.tax_id].filter(Boolean).join(' ').toLowerCase().includes(needle));
+  const rows = (showDeleted ? allDevs.filter((d) => d.status === 'deleted') : devs)
+    .filter((d) => !needle || [d.brand, d.legal_name, d.contact_email, d.userEmail, d.tax_id].filter(Boolean).join(' ').toLowerCase().includes(needle));
   const subs = devs.map((d) => d.subscription).filter(Boolean);
   const activeSubs = subs.filter((s) => s.status === 'active' || s.status === 'canceling');
   const pastDue = subs.filter((s) => s.status === 'past_due').length;
   const enq30 = devs.reduce((s, d) => s + d.enquiries.last30, 0);
   const openInvoices = devs.flatMap((d) => d.invoices).filter((i) => i.status === 'open');
 
-  const dev = openId ? devs.find((d) => d.id === openId) : null;
+  const dev = openId ? allDevs.find((d) => d.id === openId) : null;
   const sub = dev?.subscription;
   const plan = sub ? (data?.plans || []).find((p) => p.code === sub.plan_code) : null;
   const close = () => { setOpenId(null); setInvoiceNote(null); setZone(null); };
@@ -51,11 +59,11 @@ export default function DeveloperAccountsPage() {
     try {
       const r = await fn();
       if (title) setResult({ ...r, title });
-      show(okText(r));
+      show([okText(r), r.email ? emailLine(r.email) : ''].filter(Boolean).join(' '), r.email && r.email.status !== 'sent' ? 'error' : 'ok');
       reload();
       return r;
     } catch (e) {
-      show(`Could not save: ${e.message}${e.data?.current ? ` (status ${e.data.current})` : ''}`, 'error');
+      show(`Could not save: ${errorText(e)}`, 'error');
       reload();
       return null;
     } finally { setBusy(false); }
@@ -68,9 +76,21 @@ export default function DeveloperAccountsPage() {
   ).then((r) => { if (r) setInvoiceNote(null); });
 
   async function markPaid(inv) {
-    if (!(await confirm({ title: `Mark ${inv.number} as paid?`, message: `${fmtUsd(inv.amount_usd)} received by bank transfer. The subscription becomes active for one more month from ${sub?.current_period_end ? fmtDate(sub.current_period_end) : 'today'}.`, confirmLabel: 'Mark paid' }))) return;
+    const upgrade = inv.reason === 'upgrade' && inv.plan_code;
+    const message = upgrade
+      ? `${fmtUsd(inv.amount_usd)} received by bank transfer for the upgrade. The plan changes from ${sub?.planName || 'the current plan'} to ${inv.planName || inv.plan_code} now, paused projects come back up to the new plan's limit, and the developer gets an email. The paid period does not change.`
+      : `${fmtUsd(inv.amount_usd)} received by bank transfer. The subscription becomes active for one more month from ${sub?.current_period_end ? fmtDate(sub.current_period_end) : 'today'}.`;
+    if (!(await confirm({ title: `Mark ${inv.number} as paid?`, message, confirmLabel: upgrade ? 'Mark paid and upgrade' : 'Mark paid' }))) return;
     run(() => devCall(`/api/developers/invoices/${inv.id}`, 'POST', { action: 'paid' }),
-      (r) => `${inv.number} paid — active until ${fmtDate(r.subscription?.current_period_end)}.`, `${inv.number}: paid`);
+      (r) => (r.upgrade ? `${inv.number} paid — plan is now ${r.upgrade.toName || r.upgrade.to}.` : `${inv.number} paid — active until ${fmtDate(r.subscription?.current_period_end)}.`),
+      `${inv.number}: paid${upgrade ? ' (upgrade)' : ''}`);
+  }
+  async function deleteAccount() {
+    const note = await prompt(deletePrompt(dev));
+    if (note == null) return;
+    const r = await run(() => devCall('/api/developers/decision', 'POST', { kind: 'developer', id: dev.id, action: 'delete', note }),
+      () => `${dev.brand} deleted.`, `${dev.brand}: account deleted`);
+    if (r) close();
   }
   async function voidInv(inv) {
     if (!(await confirm({ title: `Void ${inv.number}?`, message: 'The invoice is cancelled; you can create a new one.', confirmLabel: 'Void', tone: 'danger' }))) return;
@@ -99,6 +119,7 @@ export default function DeveloperAccountsPage() {
       <DevNav />
       {data?.pending === true ? <PendingSetup country={country} /> : null}
       {error ? <Banner>Could not load: {error}</Banner> : null}
+      {data && data.pending !== true && data.v2 === false ? <Pending039 country={country} /> : null}
       <ResultPanel result={result} onClose={() => setResult(null)} />
 
       <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
@@ -108,13 +129,19 @@ export default function DeveloperAccountsPage() {
         <Stat label="WhatsApp enquiries 30 d" value={enq30} hint="taps on project WhatsApp buttons" />
       </div>
 
-      <label className="flex items-center gap-2 px-3 py-2 bg-white rounded-full min-w-0" style={{ border: `1px solid ${T.borderLight}` }}>
-        <Search className="w-4 h-4 shrink-0" style={{ color: T.textMuted }} />
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search brand, legal name, email, tax ID…" className="flex-1 min-w-0 bg-transparent outline-none text-[13px]" />
-      </label>
+      <div className="flex flex-col sm:flex-row gap-2 sm:items-center">
+        <label className="flex-1 flex items-center gap-2 px-3 py-2 bg-white rounded-full min-w-0" style={{ border: `1px solid ${T.borderLight}` }}>
+          <Search className="w-4 h-4 shrink-0" style={{ color: T.textMuted }} />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search brand, legal name, email, tax ID…" className="flex-1 min-w-0 bg-transparent outline-none text-[13px]" />
+        </label>
+        <label className="inline-flex items-center gap-2 text-[12.5px] whitespace-nowrap px-1" style={{ color: T.textBody }}>
+          <input type="checkbox" checked={showDeleted} onChange={(e) => setShowDeleted(e.target.checked)} />
+          Show deleted accounts ({deletedCount})
+        </label>
+      </div>
 
       <TableBox head={['Developer', 'Plan', 'Subscription', 'Payment', 'Current period', 'Commitment ends', 'Projects', 'Enquiries 30 d / total', 'Founding']} minWidth={1180}
-        empty={loading && !data ? 'Loading…' : rows.length ? null : 'No developer accounts yet.'}>
+        empty={loading && !data ? 'Loading…' : rows.length ? null : showDeleted ? 'No deleted accounts.' : 'No developer accounts yet.'}>
         {rows.map((d) => {
           const s = d.subscription;
           return (
@@ -123,12 +150,12 @@ export default function DeveloperAccountsPage() {
                 <span className="block text-[13px] font-semibold truncate" style={{ color: T.textPrimary }}>{d.brand}</span>
                 <span className="block mt-0.5"><StatusPill map={DEV_STATUS} s={d.status} /></span>
               </td>
-              <td className="px-4 py-3 text-[12.5px]" style={{ color: T.textBody }}>{s ? `${s.planName}${s.term_months > 1 ? ` · ${s.term_months} mo` : ''}` : '—'}{s?.coupon_code ? <span className="block text-[11px] font-mono" style={{ color: T.textMuted }}>{s.coupon_code}</span> : null}</td>
+              <td className="px-4 py-3 text-[12.5px]" style={{ color: T.textBody }}>{s ? `${s.planName}${s.term_months > 1 ? ` · ${s.term_months} mo` : ''}` : '—'}{s?.coupon_code ? <span className="block text-[11px] font-mono" style={{ color: T.textMuted }}>{s.coupon_code}</span> : null}{s?.pending_plan_code ? <span className="block text-[11px]" style={{ color: T.warning }}>→ {s.pendingPlanName} at period end</span> : null}</td>
               <td className="px-4 py-3">{s ? <StatusPill map={SUB_STATUS} s={s.status} /> : <span className="text-[12px]" style={{ color: T.textMuted }}>No plan</span>}</td>
               <td className="px-4 py-3 text-[12.5px]" style={{ color: T.textBody }}>{s ? (s.payment_method === 'bank' ? 'Bank transfer' : 'Card') : '—'}</td>
               <td className="px-4 py-3 text-[12px] whitespace-nowrap" style={{ color: T.textBody }}>{s?.current_period_start ? `${fmtDate(s.current_period_start)} → ${fmtDate(s.current_period_end)}` : '—'}</td>
               <td className="px-4 py-3 text-[12.5px] whitespace-nowrap" style={{ color: T.textBody }}>{fmtDate(s?.commitment_end)}</td>
-              <td className="px-4 py-3 text-[12.5px] tabular-nums" style={{ color: T.textBody }}>{d.projects.length}<span className="block text-[11px]" style={{ color: T.textMuted }}>{d.projects.filter((p) => p.status === 'approved').length} live</span></td>
+              <td className="px-4 py-3 text-[12.5px] tabular-nums" style={{ color: T.textBody }}>{d.projects.length}<span className="block text-[11px]" style={{ color: T.textMuted }}>{d.projects.filter((p) => p.status === 'approved' && !p.paused_at).length} live</span>{d.projects.some((p) => p.paused_at) ? <span className="block text-[11px]" style={{ color: T.warning }}>{d.projects.filter((p) => p.paused_at).length} paused</span> : null}</td>
               <td className="px-4 py-3 text-[12.5px] tabular-nums" style={{ color: T.textBody }}>{d.enquiries.last30} / {d.enquiries.total}</td>
               <td className="px-4 py-3">{d.founding ? <Pill tone="ink">Founding</Pill> : <span style={{ color: T.textMuted }}>—</span>}</td>
             </tr>
@@ -138,8 +165,9 @@ export default function DeveloperAccountsPage() {
 
       <Drawer open={!!dev} onClose={close} width={760} title={dev?.brand}
         sub={dev ? <span className="inline-flex flex-wrap items-center gap-2">{dev.legal_name || '—'} · {COUNTRY_NAMES[country] || country} <StatusPill map={DEV_STATUS} s={dev.status} />{dev.founding ? <Pill tone="ink">Founding developer{dev.founding_until ? ` until ${fmtDate(dev.founding_until)}` : ''}</Pill> : null}</span> : null}
-        footer={dev ? (
+        footer={dev && dev.status !== 'deleted' ? (
           <>
+            <button type="button" className={btnSecondary} style={{ borderColor: T.danger, color: T.danger }} onClick={deleteAccount} disabled={busy}>Delete account</button>
             {dev.status === 'suspended'
               ? <button type="button" className={btnSecondary} style={{ borderColor: T.borderLight, color: T.success }} onClick={() => setStatus('unsuspend')} disabled={busy}>Reactivate</button>
               : <button type="button" className={btnSecondary} style={{ borderColor: T.borderLight, color: T.danger }} onClick={() => setStatus('suspend')} disabled={busy || dev.status === 'rejected'}>Suspend</button>}
@@ -149,6 +177,7 @@ export default function DeveloperAccountsPage() {
         ) : null}>
         {dev ? (
           <>
+            {dev.status === 'deleted' ? <div className="text-[12.5px] px-3 py-2 rounded-[10px]" style={{ background: T.bgSurface, color: T.textBody }}>Account deleted {fmtDate(dev.deleted_at, true)}{dev.deleted_by ? ` by ${dev.deleted_by}` : ''}. Its projects are paused and nothing of it is on the site. Payment history below is kept.</div> : null}
             {dev.review_note && dev.status !== 'approved' ? <div className="text-[12.5px] px-3 py-2 rounded-[10px]" style={{ background: T.dangerSurface, color: T.danger }}>Team note: {dev.review_note}</div> : null}
 
             {invoiceNote != null ? (
@@ -179,6 +208,8 @@ export default function DeveloperAccountsPage() {
                 <>
                   <InfoList rows={[
                     ['Plan', `${sub.planName} · ${fmtUsd(sub.planPriceUsd)}/month list`],
+                    sub.pending_plan_code ? ['Pending downgrade', <span key="pd" style={{ color: T.warning }}>to {sub.pendingPlanName} on {fmtDate(sub.pending_change_at || sub.current_period_end)} (end of the period; projects over the new limit get paused)</span>] : null,
+                    sub.previous_plan_code ? ['Plan changed', `from ${sub.previousPlanName}${sub.plan_changed_at ? ` on ${fmtDate(sub.plan_changed_at)}` : ''}`] : null,
                     ['Status', <StatusPill key="s" map={SUB_STATUS} s={sub.status} />],
                     ['Term', `${sub.term_months} month${sub.term_months > 1 ? 's' : ''} · commitment ${sub.commitMonths || sub.term_months} months`],
                     ['Payment method', sub.payment_method === 'bank' ? 'Bank transfer' : 'Card (Stripe)'],
@@ -213,14 +244,17 @@ export default function DeveloperAccountsPage() {
               {dev.invoices.length === 0 ? <p className="text-[13px]" style={{ color: T.textMuted }}>No invoices yet.</p> : (
                 <div className="overflow-x-auto rounded-[12px]" style={{ border: `1px solid ${T.borderLight}` }}>
                   <table className="w-full text-[12.5px]" style={{ minWidth: 640 }}>
-                    <thead style={{ background: T.bgSurface }}><tr className="text-left" style={{ color: T.textMuted }}>{['Number', 'Created', 'Amount', 'Kind', 'Period', 'Status', ''].map((h) => <th key={h} className="px-3 py-2 font-medium">{h}</th>)}</tr></thead>
+                    <thead style={{ background: T.bgSurface }}><tr className="text-left" style={{ color: T.textMuted }}>{['Number', 'Created', 'Amount', 'For', 'Period', 'Status', ''].map((h) => <th key={h} className="px-3 py-2 font-medium">{h}</th>)}</tr></thead>
                     <tbody>
                       {dev.invoices.map((i) => (
                         <tr key={i.id} className="border-t align-top" style={{ borderColor: T.borderLight }}>
                           <td className="px-3 py-2 font-mono text-[11.5px]">{i.number || '—'}{i.note ? <span className="block font-sans text-[11px]" style={{ color: T.textMuted }}>{i.note}</span> : null}</td>
                           <td className="px-3 py-2 whitespace-nowrap">{fmtDate(i.created_at)}{i.due_at && i.status === 'open' ? <span className="block text-[11px]" style={{ color: T.textMuted }}>due {fmtDate(i.due_at)}</span> : null}{i.paid_at ? <span className="block text-[11px]" style={{ color: T.textMuted }}>paid {fmtDate(i.paid_at)}</span> : null}</td>
-                          <td className="px-3 py-2 tabular-nums whitespace-nowrap">{fmtUsd(i.amount_usd)}</td>
-                          <td className="px-3 py-2 whitespace-nowrap">{i.kind === 'bank' ? 'Bank' : 'Card'}</td>
+                          <td className="px-3 py-2 tabular-nums whitespace-nowrap">{fmtUsd(i.amount_usd)}{Number(i.discount_usd) > 0 ? <span className="block text-[11px]" style={{ color: T.textMuted }}>−{fmtUsd(i.discount_usd)} off</span> : null}{Number(i.refunded_usd) > 0 ? <span className="block text-[11px]" style={{ color: T.danger }}>{fmtUsd(i.refunded_usd)} refunded</span> : null}</td>
+                          <td className="px-3 py-2">
+                            <span className="whitespace-nowrap">{invoiceReasonLabel(i)}</span>
+                            <span className="block text-[11px]" style={{ color: T.textMuted }}>{[i.planName ? `${i.reason === 'upgrade' ? 'to ' : ''}${i.planName}` : null, i.term_months ? `${i.term_months} mo term` : null, i.coupon_code || null, i.kind === 'bank' ? 'bank' : i.card || 'card'].filter(Boolean).join(' · ')}</span>
+                          </td>
                           <td className="px-3 py-2 whitespace-nowrap">{i.period_start ? `${fmtDate(i.period_start)} → ${fmtDate(i.period_end)}` : '—'}</td>
                           <td className="px-3 py-2"><StatusPill map={INVOICE_STATUS} s={i.status} /></td>
                           <td className="px-3 py-2 whitespace-nowrap">
@@ -250,7 +284,7 @@ export default function DeveloperAccountsPage() {
                           <td className="px-3 py-2">{p.name}<span className="block text-[11px]" style={{ color: T.textMuted }}>{p.city}{p.zone ? ` · ${p.zone}` : ''}</span></td>
                           <td className="px-3 py-2 whitespace-nowrap">{STAGE_LABEL[p.stage] || p.stage}</td>
                           <td className="px-3 py-2 tabular-nums" style={{ color: plan && p.units.total > plan.maxUnits ? T.danger : undefined }}>{p.units.available} / {p.units.total}<span className="block text-[11px]" style={{ color: T.textMuted }}>{p.units.active} listed</span></td>
-                          <td className="px-3 py-2"><StatusPill map={PROJECT_STATUS} s={p.status} /></td>
+                          <td className="px-3 py-2"><span className="inline-flex flex-wrap gap-1"><StatusPill map={PROJECT_STATUS} s={p.status} />{p.paused_at ? <span title={`Off the site since ${fmtDate(p.paused_at, true)}`}><Pill tone="warning">{pausedLabel(p)}</Pill></span> : null}</span></td>
                           <td className="px-3 py-2 tabular-nums">{p.enquiries.last30}</td>
                           <td className="px-3 py-2 tabular-nums">{p.enquiries.total}</td>
                         </tr>

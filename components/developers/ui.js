@@ -46,13 +46,77 @@ export function PendingSetup({ country }) {
   );
 }
 
+// Migration 039 (developer accounts v2) not run in this country DB yet.
+export function Pending039({ country, what = 'Deleting accounts, paused projects, plan changes and the approval email list' }) {
+  return (
+    <Banner tone="warning">
+      <b>{what} need migration 039 in {COUNTRY_NAMES[country] || 'this country'}.</b> Run{' '}
+      <span className="font-mono">migrations/039_developer_accounts_v2.sql</span> (buyer portal repo) on this country&apos;s database, then reload.
+    </Banner>
+  );
+}
+
+// One line for the toast after an action: where the developer's email went.
+export function emailLine(em) {
+  if (!em) return '';
+  if (em.status === 'sent') return `Email sent to ${em.to}${em.redirected ? ` (test redirect, meant for ${em.intendedFor})` : ''}.`;
+  if (em.status === 'no_email') return 'No email sent: the developer has no email address.';
+  return `Email NOT sent${em.to ? ` to ${em.to}` : ''}: ${em.error || em.status}.`;
+}
+
+// The warning pop-up before "Delete account" (owner 2026-12-07: say exactly what happens).
+// dev: { brand, contact_email, userEmail, subscription }
+export function deletePrompt(dev) {
+  const sub = dev?.subscription;
+  const open = sub && ['incomplete', 'active', 'past_due', 'canceling'].includes(sub.status);
+  const to = dev?.contact_email || dev?.userEmail;
+  const lines = [
+    `Every project and unit of ${dev?.brand || 'this developer'} comes off the site and the app at once (projects are paused, never erased).`,
+    open
+      ? `Their ${sub.planName || 'paid'} plan is cancelled now, with no automatic refund.${sub.payment_method === 'bank' ? ' Open bank invoices are voided.' : ' The website cancels it in Stripe first; if that fails, nothing is changed.'}`
+      : 'They have no open paid plan.',
+    'Payment history is kept (invoices and Earnings).',
+    `The developer gets an email${to ? ` at ${to}` : ''} saying the account was deleted.`,
+    'The person can sign up again later as a new developer (the FUNDADOR coupon stays used for their tax ID).',
+  ];
+  return {
+    title: `Delete ${dev?.brand || 'this developer'}?`,
+    message: lines.map((l) => `• ${l}`).join('\n'),
+    placeholder: 'Note for the email (optional)', confirmLabel: 'Delete account', tone: 'danger', maxLength: 600,
+  };
+}
+
+// API error code → a sentence for the toast.
+const ERRORS = {
+  migration_039: "Run migration 039 on this country's database first.",
+  cancel_failed: 'The website could not cancel the card plan, so nothing was changed',
+  already_deleted: 'This account is already deleted.',
+  developer_deleted: 'The developer account is deleted.',
+  changed_meanwhile: 'Someone changed it meanwhile; reload and try again.',
+  unknown_plan: 'The invoice names a plan that does not exist in this country.',
+};
+export function errorText(e) {
+  const code = e?.message || '';
+  const base = ERRORS[code] || code;
+  const extra = e?.data?.detail ? ` (${e.data.detail})` : e?.data?.current ? ` (status is now ${e.data.current})` : '';
+  return `${base}${extra}`;
+}
+
 // What happened after a decision / payment: email, WhatsApp, units, website refresh.
-const RESULT_TONE = { sent: 'success', ok: 'success', failed: 'danger', template_missing: 'warning', no_number: 'warning', no_email: 'warning', not_applicable: 'neutral' };
+const RESULT_TONE = { sent: 'success', ok: 'success', failed: 'danger', template_missing: 'warning', no_number: 'warning', no_email: 'warning', not_applicable: 'neutral', website: 'success', admin: 'success', none: 'neutral' };
 export function ResultPanel({ result, onClose }) {
   if (!result) return null;
   const rows = [];
   const em = result.email;
   if (em) rows.push(['Email', em.status, em.status === 'sent' ? `to ${em.to}${em.redirected ? ` (test redirect — meant for ${em.intendedFor})` : ''}` : em.error || '']);
+  const c = result.cancel;
+  if (c) {
+    const detail = c.via === 'website' ? `cancelled on the website (Stripe)${c.site?.subscriptionId ? ` · ${c.site.subscriptionId}` : ''} · no refund`
+      : c.via === 'admin' ? `bank-transfer plan closed here${c.site?.error ? ` (website said: ${c.site.error})` : ''} · no refund` : 'no open plan';
+    rows.push(['Plan', c.via, `${detail}${c.subscriptions ? ` · ${c.subscriptions} subscription${c.subscriptions === 1 ? '' : 's'} set canceled` : ''}`]);
+  }
+  if (result.invoicesVoided) rows.push(['Open invoices', 'ok', `${result.invoicesVoided} voided (paid invoices kept)`]);
+  if (result.upgrade) rows.push(['Plan change', 'ok', `${result.upgrade.from} → ${result.upgrade.toName || result.upgrade.to}${result.unpaused?.length ? ` · back on the site: ${result.unpaused.map((p) => p.name).join(', ')}` : ''}${result.stillPaused ? ` · ${result.stillPaused} still paused (over the limit)` : ''}`]);
   const wa = result.whatsapp;
   if (wa) rows.push(['WhatsApp', wa.status, [wa.template, wa.mode ? `${wa.mode} mode` : null, wa.redirected ? 'sent to the test number' : null, wa.error].filter(Boolean).join(' · ')]);
   if (result.units) rows.push(result.units.error ? ['Units', 'failed', result.units.error] : ['Units', 'ok', `${result.units.active || 0} set active · ${result.units.inactive || 0} set inactive (sold units untouched)`]);

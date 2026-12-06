@@ -2,9 +2,10 @@
 // Developer packages → Plans, prices & coupons (active country's dev_package_config): the on/off
 // switch (off / hidden for a few emails / on), each plan's price and limits, the prepay discounts
 // and the FUNDADOR coupon. Saving validates, records who changed it and refreshes the website.
+// Also the "Approval emails" list (who gets the team's approval-needed notices), saved on its own.
 import { useEffect, useState } from 'react';
 import { T, CARD, PageHeader, Pill, inputCls, btnPrimary, btnSecondary, Banner } from '@/components/automations/ui';
-import { COUNTRY_NAMES, fmtUsd } from '@/lib/devpackAdmin';
+import { COUNTRY_NAMES, fmtUsd, validateNotifyEmails, MAX_NOTIFY_EMAILS } from '@/lib/devpackAdmin';
 import { DevNav, CountryTag, useToast, Toast, Field, useDevData, devCall, PendingSetup, ResultPanel } from '@/components/developers/ui';
 
 const cellInput = 'w-[92px] px-2 py-1.5 rounded-[8px] border border-ink/20 bg-white text-[13px] tabular-nums outline-none focus:border-ink/60';
@@ -30,6 +31,83 @@ function Box({ title, sub, aside, children }) {
       </div>
       <div className="p-5">{children}</div>
     </section>
+  );
+}
+
+// "Approval needed" emails (owner 2026-12-07): new developer, developer re-sent after changes, new
+// project, project re-sent, bank transfer requested — the website sends them ONLY to this list
+// (dev_package_config.notify_emails, migration 039; empty → the server default address).
+function ApprovalEmails() {
+  const { data, error, reload } = useDevData('/api/developers/notify-emails');
+  const [list, setList] = useState(null);
+  const [text, setText] = useState('');
+  const [bad, setBad] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const [toast, show] = useToast();
+  useEffect(() => { if (data?.emails) { setList(data.emails); setBad([]); } }, [data]);
+
+  const saved = data?.emails || [];
+  const dirty = list && JSON.stringify(list) !== JSON.stringify(saved);
+  function add() {
+    const v = validateNotifyEmails(text);
+    if (!v.ok) { setBad(v.invalid || []); show(v.error === 'too_many' ? `At most ${MAX_NOTIFY_EMAILS} addresses.` : `Not a valid email: ${(v.invalid || []).join(', ')}`, 'error'); return; }
+    const next = [...new Set([...(list || []), ...v.emails])];
+    if (next.length > MAX_NOTIFY_EMAILS) { show(`At most ${MAX_NOTIFY_EMAILS} addresses.`, 'error'); return; }
+    setList(next); setText(''); setBad([]);
+  }
+  async function save() {
+    setBusy(true);
+    try {
+      const r = await devCall('/api/developers/notify-emails', 'PUT', { emails: list });
+      show(r.emails.length ? `Saved: ${r.emails.length} address${r.emails.length === 1 ? '' : 'es'}.` : `Saved: the list is empty, notices go to ${r.fallback}.`);
+      reload();
+    } catch (e) {
+      setBad(e.data?.invalid || []);
+      show(e.message === 'migration_039' ? 'Run migration 039 on this country first.' : e.data?.invalid?.length ? `Not a valid email: ${e.data.invalid.join(', ')}` : `Could not save: ${e.message}`, 'error');
+    } finally { setBusy(false); }
+  }
+
+  return (
+    <Box title="Approval emails" sub="Who gets the 'approval needed' emails: new developer, developer sent again after changes, new project, project sent again, bank transfer requested."
+      aside={data?.ready ? (
+        <div className="flex items-center gap-2">
+          {dirty ? <button type="button" className={btnSecondary} style={{ borderColor: T.borderLight }} onClick={() => { setList(saved); setBad([]); }}>Discard</button> : null}
+          <button type="button" className={btnPrimary} onClick={save} disabled={!dirty || busy}>{busy ? 'Saving…' : 'Save emails'}</button>
+        </div>
+      ) : null}>
+      {error ? <Banner>Could not load: {error}</Banner> : null}
+      {data?.pending === true ? <p className="text-[13px]" style={{ color: T.textMuted }}>Developer packages are not set up in this country yet.</p> : null}
+      {data && data.pending !== true && data.ready === false ? (
+        <Banner tone="warning">
+          <b>The approval email list needs migration 039.</b> Run <span className="font-mono">{data.migration}</span> (buyer portal repo) on this country&apos;s database, then reload. Until then every notice goes to {data.fallback}.
+        </Banner>
+      ) : null}
+      {data?.ready && list ? (
+        <div className="space-y-3">
+          <p className="text-[12.5px]" style={{ color: T.textSecondary }}>
+            These notices go <b>only</b> to the addresses below. With an empty list they go to the server default address (<span className="font-mono">{data.fallback}</span>). Emails to developers always go to the developer&apos;s own address.
+          </p>
+          {list.length ? (
+            <ul className="flex flex-wrap gap-2" data-testid="notify-emails">
+              {list.map((e) => (
+                <li key={e} className="inline-flex items-center gap-1.5 pl-3 pr-1 py-1 rounded-full text-[12.5px]" style={{ border: `1px solid ${T.borderLight}`, background: T.bgSurface, color: T.textBody }}>
+                  {e}
+                  <button type="button" aria-label={`Remove ${e}`} className="w-6 h-6 rounded-full hover:bg-ink/10 text-[15px] leading-none" style={{ color: T.textSecondary }} onClick={() => setList(list.filter((x) => x !== e))}>×</button>
+                </li>
+              ))}
+            </ul>
+          ) : <p className="text-[13px]" style={{ color: T.warning }}>No addresses: notices go to {data.fallback}.</p>}
+          <div className="flex flex-col sm:flex-row gap-2 sm:items-start">
+            <input className={inputCls} style={bad.length ? { borderColor: T.danger, background: T.dangerSurface } : undefined} value={text}
+              onChange={(e) => { setText(e.target.value); setBad([]); }} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } }}
+              placeholder="name@casa-libre.com (several: separate with commas)" aria-label="Add email" />
+            <button type="button" className={btnSecondary} style={{ borderColor: T.borderLight }} onClick={add} disabled={!text.trim()}>Add</button>
+          </div>
+          <p className="text-[11.5px]" style={{ color: T.textMuted }}>Up to {MAX_NOTIFY_EMAILS} addresses for {COUNTRY_NAMES[data.country] || data.country}. Remember to save.{data.updatedBy ? ` Last saved by ${data.updatedBy}.` : ''}</p>
+        </div>
+      ) : null}
+      <Toast toast={toast} />
+    </Box>
   );
 }
 
@@ -184,6 +262,8 @@ export default function DeveloperPlansPage() {
               </div>
             </Box>
           </div>
+
+          <ApprovalEmails />
 
           <Box title="Founding spots left" sub="Per country: spots − developers with a paid (or just-started) FUNDADOR subscription in that country's database.">
             <div className="space-y-1.5">

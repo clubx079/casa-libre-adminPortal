@@ -1,8 +1,10 @@
 'use client';
 // Earnings — ALL revenue of the country picked in the admin's country switcher, in one ledger:
 //   automatic  card payments from `payments` (Featured listing: Verified / Home page / renewals;
-//              Paid listing: extra listings past the free ones / 30-day extensions)
-//   manual     revenue_items added here (Partner ads like a cleaning company's monthly fee,
+//              Paid listing: extra listings past the free ones / 30-day extensions) + developer
+//              plans from dev_invoices (Developer package: brand, plan, term, coupon, discount,
+//              card or bank, status, period, reason, Stripe invoice link)
+//   manual   revenue_items added here (Partner ads like a cleaning company's monthly fee,
 //              Developer packages, Bulk portfolios, Pro subscriptions, anything else — migration 018)
 // Top: revenue for the period (vs the previous one), outstanding (pending + overdue), monthly
 // recurring, failed / abandoned checkouts, month-by-month by product type, breakdown by type.
@@ -28,8 +30,10 @@ const COUNTRY_NAME = { py: 'Paraguay', bo: 'Bolivia', uy: 'Uruguay', ve: 'Venezu
 const TYPE_COLOR = { 'Featured listing': '#257de0', 'Paid listing': '#f47230', 'Bulk portfolio': '#00b894', 'Partner ad': '#f2a600', 'Developer package': '#ee7fac', 'Pro subscription': '#008a17', Other: '#6a4ce2' };
 const colorOf = (t) => TYPE_COLOR[chartType(t)];
 const PERIODS = [['12m', 'Last 12 months'], ['month', 'This month'], ['last_month', 'Last month'], ['30d', 'Last 30 days'], ['90d', 'Last 90 days'], ['year', 'This year'], ['all', 'All time'], ['custom', 'Custom dates']];
-const STATUS_FILTERS = [['visible', 'All (hide abandoned)'], ['all', 'All statuses'], ['paid', 'Paid'], ['owed', 'Pending + overdue'], ['pending', 'Pending'], ['overdue', 'Overdue'], ['failed', 'Failed'], ['abandoned', 'Abandoned'], ['cancelled', 'Cancelled']];
-const STATUS_TONE = { paid: 'success', pending: 'info', overdue: 'warning', failed: 'danger', abandoned: 'neutral', cancelled: 'neutral' };
+const STATUS_FILTERS = [['visible', 'All (hide abandoned)'], ['all', 'All statuses'], ['paid', 'Paid'], ['owed', 'Pending + overdue'], ['pending', 'Pending'], ['overdue', 'Overdue'], ['failed', 'Failed'], ['abandoned', 'Abandoned'], ['cancelled', 'Cancelled'], ['refunded', 'Refunded']];
+const STATUS_TONE = { paid: 'success', pending: 'info', overdue: 'warning', failed: 'danger', abandoned: 'neutral', cancelled: 'neutral', refunded: 'warning' };
+// A developer-plan invoice's status in its own words (void shows as Void, open as Open/Overdue).
+const devStatusText = (r) => (r.origin === 'devpack' && r.invoice_status === 'void' ? 'Void' : r.origin === 'devpack' && r.status === 'pending' ? 'Open' : STATUS_LABEL[r.status]);
 const monthLabel = (key, long = false) => {
   try { return new Date(`${key}-01T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', ...(long ? { year: 'numeric' } : {}), timeZone: 'UTC' }); } catch { return key; }
 };
@@ -236,7 +240,7 @@ function DetailRows({ s }) {
       <tr id={`src-detail-${s.key}`} className="border-t align-top" style={{ borderColor: T.borderLight }}>
         <td className="py-2.5 pr-3">
           <div className="font-semibold" style={{ color: T.textPrimary }}>{s.label}</div>
-          <div className="text-[10.5px] mt-0.5" style={muted}>{s.via === 'card' ? 'Automatic · card checkout' : 'Added by admin'}</div>
+          <div className="text-[10.5px] mt-0.5" style={muted}>{s.via === 'card' ? 'Automatic · card checkout' : s.via === 'auto' ? 'Automatic · developer accounts (+ added by admin)' : 'Added by admin'}</div>
         </td>
         <td className="py-2.5 pr-3 tabular-nums whitespace-nowrap">{s.perAd ? <span style={muted}>per company ↓</span> : s.price != null ? usd(s.price) : <span style={muted}>—</span>}</td>
         <td className="py-2.5 pr-3 whitespace-nowrap">{s.perAd ? <span style={muted}>per company ↓</span> : billingText(s.via === 'card' ? ['one_time'] : s.billings)}</td>
@@ -345,6 +349,7 @@ export default function EarningsPage() {
 
       {err ? <Banner>{err}</Banner> : null}
       {data.stripe?.errors?.length ? <Banner>Stripe: {data.stripe.errors[0]}</Banner> : null}
+      {data.devpack?.error ? <Banner>Developer plans could not be read: {data.devpack.error}</Banner> : null}
       {!data.manualReady ? (
         <Banner tone="warning">
           <b>Manual revenue isn’t set up in {country} yet.</b> Run <span className="font-mono">{MIGRATION_FILE}</span> (admin repo) on this country’s database in the AiroBase SQL editor, then reload.
@@ -366,7 +371,7 @@ export default function EarningsPage() {
           </>
         )}
         <Select value={type} onChange={setType} options={[['all', 'All product types'], ...v.types.map((x) => [x, x])]} testid="f-type" />
-        <Select value={source} onChange={setSource} options={[['all', 'Automatic + manual'], ['auto', 'Automatic (card payments)'], ['manual', 'Added by admin']]} testid="f-source" />
+        <Select value={source} onChange={setSource} options={[['all', 'Automatic + manual'], ['auto', 'Automatic (card payments + developer plans)'], ['manual', 'Added by admin']]} testid="f-source" />
         <Select value={status} onChange={setStatus} options={STATUS_FILTERS} testid="f-status" />
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search customer, package, listing…" className="text-[13px] px-3 py-2 rounded-full border outline-none w-[230px]" style={{ borderColor: T.borderLight }} data-testid="f-search" />
         <span className="ml-auto"><Pill tone="ink">{country}</Pill></span>
@@ -393,7 +398,7 @@ export default function EarningsPage() {
           <div className="text-[15px] font-bold" style={{ color: T.textPrimary }}>By product type</div>
           {typeTotal === 0 ? <p className="text-[13px]" style={{ color: T.textMuted }}>No paid revenue in this period.</p>
             : Object.entries(t.byType).map(([name, val]) => <Bar key={name} name={name} value={val} total={typeTotal} shade={colorOf(name)} />)}
-          <p className="text-[11.5px] leading-snug pt-2 border-t" style={{ color: T.textMuted, borderColor: T.borderLight }}>Featured listing = Verified, Home page and renewals. Paid listing = extra listings past the free ones and 30-day extensions. Everything else is added by hand.</p>
+          <p className="text-[11.5px] leading-snug pt-2 border-t" style={{ color: T.textMuted, borderColor: T.borderLight }}>Featured listing = Verified, Home page and renewals. Paid listing = extra listings past the free ones and 30-day extensions. Developer package = developer plans from Developer accounts (card and bank transfer). Everything else is added by hand.</p>
         </div>
       </div>
 
@@ -420,12 +425,18 @@ export default function EarningsPage() {
                   <tr key={`${r.source}${r.id}`} className="border-t align-top" style={{ borderColor: T.borderLight }} data-testid="earn-row">
                     <td className="py-2 pr-3 max-w-[220px]">
                       <div className="truncate font-medium" style={{ color: T.textPrimary }}>{r.customer}</div>
-                      <div className="text-[10.5px] truncate" style={{ color: T.textMuted }}>{r.source === 'auto' ? `Card payment${r.email && r.email !== r.customer ? ` · ${r.email}` : ''}` : r.stripe_ref ? 'Stripe payment · added automatically' : `Added by admin${r.created_by ? ` · ${r.created_by}` : ''}`}</div>
+                      <div className="text-[10.5px] truncate" style={{ color: T.textMuted }}>{r.origin === 'devpack' ? `Developer plan · ${r.payment_method === 'bank' ? 'bank transfer' : 'card'}${r.email ? ` · ${r.email}` : ''}` : r.source === 'auto' ? `Card payment${r.email && r.email !== r.customer ? ` · ${r.email}` : ''}` : r.stripe_ref ? 'Stripe payment · added automatically' : `Added by admin${r.created_by ? ` · ${r.created_by}` : ''}`}</div>
                     </td>
                     <td className="py-2 pr-3 max-w-[260px]">
                       <span className="inline-flex items-center gap-1.5"><span className="w-2 h-2 rounded-sm shrink-0" style={{ background: colorOf(r.product_type) }} />{r.product_type}</span>
                       {r.package && <span style={{ color: T.textSecondary }}> · {String(r.package).replace(/ — Stripe payment$/, '')}</span>}
-                      {(r.listing || r.ad || r.notes) && <div className="text-[10.5px] truncate" style={{ color: T.textMuted }} title={r.notes || ''}>{[r.listing, r.ad && `Ad: ${r.ad}`, r.notes].filter(Boolean).join(' · ')}</div>}
+                      {(r.listing || r.ad || r.notes) && <div className={`text-[10.5px] ${r.origin === 'devpack' ? 'whitespace-normal' : 'truncate'}`} style={{ color: T.textMuted }} title={r.notes || ''}>{[r.listing, r.ad && `Ad: ${r.ad}`, r.notes].filter(Boolean).join(' · ')}</div>}
+                      {r.origin === 'devpack' && (r.link || r.pdf) ? (
+                        <div className="text-[10.5px] flex gap-2">
+                          {r.link ? <a href={r.link} target="_blank" rel="noreferrer" className="underline" style={{ color: T.textSecondary }}>Stripe invoice</a> : null}
+                          {r.pdf ? <a href={r.pdf} target="_blank" rel="noreferrer" className="underline" style={{ color: T.textSecondary }}>PDF</a> : null}
+                        </div>
+                      ) : null}
                     </td>
                     <td className="py-2 pr-3 text-right tabular-nums font-semibold whitespace-nowrap">{usd(r.amount_usd)}{r.billing === 'monthly' && <span className="font-normal" style={{ color: T.textMuted }}> /mo</span>}</td>
                     <td className="py-2 pr-3">{billingOf(r) === 'monthly' ? <Pill tone="info">{BILLING_LABEL.monthly}</Pill> : <span className="text-[12px]" style={{ color: T.textSecondary }}>{BILLING_LABEL.one_time}</span>}</td>
@@ -433,7 +444,7 @@ export default function EarningsPage() {
                     <td className="py-2 pr-3 whitespace-nowrap" style={{ color: r.end || renewOf(r) ? T.textBody : T.textMuted }}>{r.end ? fmtDay(r.end) : renewOf(r) ? `Renews ${fmtDay(renewOf(r))}` : '—'}</td>
                     <td className="py-2 pr-3">
                       <span title={r.failure || (r.status === 'overdue' ? 'Pending and past its due date' : r.status === 'abandoned' ? 'Checkout opened but not finished within 24 hours' : '')}>
-                        <Pill tone={STATUS_TONE[r.status]}>{STATUS_LABEL[r.status]}{r.status === 'failed' && r.failure ? ` · ${r.failure}` : ''}</Pill>
+                        <Pill tone={STATUS_TONE[r.status]}>{devStatusText(r)}{r.status === 'failed' && r.failure ? ` · ${r.failure}` : ''}</Pill>
                       </span>
                       {r.card && <div className="text-[10.5px] mt-1" style={{ color: T.textMuted }}>{r.card}</div>}
                     </td>

@@ -6,36 +6,44 @@ import { useMemo, useState } from 'react';
 import { Search, Building2, ExternalLink } from 'lucide-react';
 import { T, PageHeader, Pill, fmtDate, btnPrimary, btnSecondary, Banner } from '@/components/automations/ui';
 import { useDialog } from '@/components/Dialog';
-import { COUNTRY_NAMES, DEV_STATUS, PROJECT_STATUS, SUB_STATUS, STAGE_LABEL, fmtMoney, fmtUsd, mediaUrl } from '@/lib/devpackAdmin';
+import { COUNTRY_NAMES, DEV_STATUS, PROJECT_STATUS, SUB_STATUS, STAGE_LABEL, fmtMoney, fmtUsd, mediaUrl, pausedLabel } from '@/lib/devpackAdmin';
 import {
   DevNav, CountryTag, useToast, Toast, Drawer, TableBox, InfoList, Section, actBtn, useDevData, devCall, PendingSetup, ResultPanel,
+  Pending039, deletePrompt, emailLine, errorText,
 } from '@/components/developers/ui';
 
-const DEV_FILTERS = [['waiting', 'Waiting'], ['all', 'All'], ['approved', 'Approved'], ['suspended', 'Suspended'], ['rejected', 'Rejected']];
-const PRJ_FILTERS = [['pending_review', 'Pending review'], ['all', 'All'], ['draft', 'Draft'], ['approved', 'Live'], ['rejected', 'Rejected'], ['suspended', 'Suspended']];
+const DEV_FILTERS = [['waiting', 'Waiting'], ['all', 'All'], ['approved', 'Approved'], ['suspended', 'Suspended'], ['rejected', 'Rejected'], ['deleted', 'Deleted']];
+const PRJ_FILTERS = [['pending_review', 'Pending review'], ['all', 'All'], ['draft', 'Draft'], ['approved', 'Live'], ['paused', 'Paused'], ['rejected', 'Rejected'], ['suspended', 'Suspended']];
 const devWaiting = (d) => d.status === 'pending' || d.status === 'needs_changes';
-const devMatch = (f, d) => f === 'all' || (f === 'waiting' ? devWaiting(d) : d.status === f);
-const prjMatch = (f, p) => f === 'all' || p.status === f;
+// Deleted developers only show under "Deleted" (owner 2026-12-07: hidden from the normal lists).
+const devMatch = (f, d) => (f === 'deleted' ? d.status === 'deleted' : d.status !== 'deleted' && (f === 'all' || (f === 'waiting' ? devWaiting(d) : d.status === f)));
+// Projects of a deleted developer are paused: they only show under "Paused".
+const prjMatch = (f, p) => (f === 'paused' ? !!p.paused_at : p.developer?.status !== 'deleted' && (f === 'all' || p.status === f));
 
 // Which buttons a row shows (same rules as lib/devpackAdmin.js DEV_ACTIONS / PROJECT_ACTIONS).
 const DEV_BUTTONS = {
-  pending: ['approve', 'changes', 'reject', 'suspend'], needs_changes: ['approve', 'changes', 'reject', 'suspend'],
-  approved: ['suspend'], rejected: ['approve'], suspended: ['unsuspend'],
+  pending: ['approve', 'changes', 'reject', 'suspend', 'delete'], needs_changes: ['approve', 'changes', 'reject', 'suspend', 'delete'],
+  approved: ['suspend', 'delete'], rejected: ['approve', 'delete'], suspended: ['unsuspend', 'delete'],
 };
 const PRJ_BUTTONS = { pending_review: ['approve', 'changes', 'reject'], draft: ['approve', 'reject'], approved: ['suspend'], rejected: ['approve'], suspended: ['approve'] };
-const LABEL = { approve: 'Approve', changes: 'Ask for changes', reject: 'Reject', suspend: 'Suspend', unsuspend: 'Reactivate' };
-const DANGER = new Set(['reject', 'suspend']);
+const LABEL = { approve: 'Approve', changes: 'Ask for changes', reject: 'Reject', suspend: 'Suspend', unsuspend: 'Reactivate', delete: 'Delete account' };
+const DONE = { approve: 'approved', changes: 'asked for changes', reject: 'rejected', suspend: 'suspended', unsuspend: 'reactivated', delete: 'deleted' };
+const DANGER = new Set(['reject', 'suspend', 'delete']);
+// A suspended project's "approve" puts it back on the site: call it Reactivate.
+const labelFor = (kind, row, a) => (kind === 'project' && a === 'approve' && row.status === 'suspended' ? 'Reactivate' : LABEL[a]);
 
 const PROMPTS = {
   developer: {
-    approve: (n) => ({ title: `Approve ${n}?`, message: 'They can publish projects right away. Optional note for the email.', confirmLabel: 'Approve' }),
+    approve: (n) => ({ title: `Approve ${n}?`, message: 'Next they choose and pay a plan, then add their projects. Optional note for the email.', confirmLabel: 'Approve' }),
     changes: (n) => ({ title: `Ask ${n} for changes`, message: 'What should they fix or send? The developer sees this in the email and WhatsApp.', confirmLabel: 'Send request', required: true }),
     reject: (n) => ({ title: `Reject ${n}?`, message: 'The developer sees this reason in their email.', confirmLabel: 'Reject', tone: 'danger' }),
     suspend: (n) => ({ title: `Suspend ${n}?`, message: 'All their projects and units are hidden from the site until you reactivate the account.', confirmLabel: 'Suspend', tone: 'danger' }),
     unsuspend: (n) => ({ title: `Reactivate ${n}?`, message: 'Their approved projects and units go back on the site.', confirmLabel: 'Reactivate' }),
   },
   project: {
-    approve: (n) => ({ title: `Approve ${n}?`, message: 'The project and its units go live on the site and the app. Optional note for the email.', confirmLabel: 'Approve' }),
+    approve: (n, row) => (row?.status === 'suspended'
+      ? { title: `Reactivate ${n}?`, message: 'The project and its units go back on the site and the app. Optional note for the email.', confirmLabel: 'Reactivate' }
+      : { title: `Approve ${n}?`, message: 'The project and its units go live on the site and the app. Optional note for the email.', confirmLabel: 'Approve' }),
     changes: (n) => ({ title: `Ask for changes on ${n}`, message: 'The project goes back to draft. What should the developer fix before it goes live?', confirmLabel: 'Send request', required: true }),
     reject: (n) => ({ title: `Reject ${n}?`, message: 'The developer sees this reason.', confirmLabel: 'Reject', tone: 'danger' }),
     suspend: (n) => ({ title: `Suspend ${n}?`, message: 'The project and its units come off the site at once.', confirmLabel: 'Suspend', tone: 'danger' }),
@@ -97,28 +105,33 @@ export default function DeveloperApprovalsPage() {
   const prjsInScope = projects.filter((p) => matches(p.name, p.developer?.brand, p.city, p.zone));
   const shownDevs = devsInScope.filter((d) => devMatch(devFilter, d));
   const shownPrjs = prjsInScope.filter((p) => prjMatch(prjFilter, p));
+  const liveDevs = devs.filter((d) => d.status !== 'deleted');
   const waitingDevs = devs.filter(devWaiting).length;
-  const waitingPrjs = projects.filter((p) => p.status === 'pending_review').length;
+  const waitingPrjs = projects.filter((p) => p.status === 'pending_review' && p.developer?.status !== 'deleted').length;
+  const livePrjs = projects.filter((p) => p.developer?.status !== 'deleted');
 
   async function act(kind, row, action) {
     const name = kind === 'project' ? row.name : row.brand;
-    const note = await prompt({ ...PROMPTS[kind][action](name), placeholder: PROMPTS[kind][action](name).required ? 'What to change' : 'Note (optional)', maxLength: 600 });
+    const ask = action === 'delete' ? deletePrompt(row) : { ...PROMPTS[kind][action](name, row), maxLength: 600 };
+    const note = await prompt({ placeholder: ask.required ? 'What to change' : 'Note (optional)', ...ask });
     if (note == null) return;
     setBusy(`${row.id}:${action}`);
     try {
       const r = await devCall('/api/developers/decision', 'POST', { kind, id: row.id, action, note });
-      setResult({ ...r, title: `${name}: ${LABEL[action].toLowerCase()} — saved` });
-      show(`${name}: ${LABEL[action].toLowerCase()} done.`);
+      const done = kind === 'project' && action === 'approve' && row.status === 'suspended' ? 'reactivated' : DONE[action];
+      setResult({ ...r, title: `${name}: ${done}` });
+      show(`${name}: ${done}. ${emailLine(r.email)}`, r.email?.status === 'sent' ? 'ok' : 'error');
+      if (action === 'delete') { setOpenDev(null); }
       reload();
     } catch (e) {
-      show(`Could not save: ${e.message}${e.data?.current ? ` (status is now ${e.data.current})` : ''}`, 'error');
+      show(`Could not save: ${errorText(e)}`, 'error');
       reload();
     } finally { setBusy(null); }
   }
   const buttons = (kind, row, big = false) => ((kind === 'project' ? PRJ_BUTTONS : DEV_BUTTONS)[row.status] || []).map((a) => {
     const danger = DANGER.has(a);
     const positive = a === 'approve' || a === 'unsuspend';
-    const text = busy === `${row.id}:${a}` ? 'Saving…' : LABEL[a];
+    const text = busy === `${row.id}:${a}` ? 'Saving…' : labelFor(kind, row, a);
     if (big) {
       return (
         <button key={a} type="button" disabled={!!busy} className={positive ? btnPrimary : btnSecondary} style={positive ? undefined : { borderColor: T.borderLight, color: danger ? T.danger : T.textBody }} onClick={() => act(kind, row, a)}>{text}</button>
@@ -141,10 +154,11 @@ export default function DeveloperApprovalsPage() {
       <DevNav />
       {data?.pending === true ? <PendingSetup country={country} /> : null}
       {error ? <Banner>Could not load: {error}</Banner> : null}
+      {data && data.pending !== true && data.v2 === false ? <Pending039 country={country} /> : null}
       <ResultPanel result={result} onClose={() => setResult(null)} />
 
       <div className="flex items-center gap-6 border-b" style={{ borderColor: T.borderLight }}>
-        {[['developers', 'Developers', waitingDevs, devs.length], ['projects', 'Projects', waitingPrjs, projects.length]].map(([k, label, n, total]) => {
+        {[['developers', 'Developers', waitingDevs, liveDevs.length], ['projects', 'Projects', waitingPrjs, livePrjs.length]].map(([k, label, n, total]) => {
           const on = tab === k;
           return (
             <button key={k} type="button" onClick={() => setTab(k)} className="pb-2.5 -mb-px text-[14px] font-semibold border-b-2 transition-colors inline-flex items-center gap-2"
@@ -188,9 +202,10 @@ export default function DeveloperApprovalsPage() {
               <td className="px-4 py-3 text-[12.5px] whitespace-nowrap" style={{ color: T.textBody }}>{fmtDate(d.created_at)}</td>
               <td className="px-4 py-3">
                 <StatusPill map={DEV_STATUS} s={d.status} />
+                {d.status === 'deleted' && d.deleted_at ? <span className="block text-[11px] mt-1 max-w-[180px]" style={{ color: T.textMuted }}>{fmtDate(d.deleted_at)}{d.deleted_by ? ` by ${d.deleted_by}` : ''}</span> : null}
                 {d.review_note && d.status !== 'approved' ? <span className="block text-[11px] mt-1 max-w-[180px]" style={{ color: T.textSecondary }}>{d.review_note}</span> : null}
               </td>
-              <td className="px-4 py-3"><div className="flex flex-wrap gap-1.5 max-w-[260px]">{buttons('developer', d)}</div></td>
+              <td className="px-4 py-3"><div className="flex flex-wrap gap-1.5 max-w-[300px]">{buttons('developer', d)}</div></td>
             </tr>
           ))}
         </TableBox>
@@ -215,9 +230,10 @@ export default function DeveloperApprovalsPage() {
               <td className="px-4 py-3 text-[12.5px] whitespace-nowrap" style={{ color: T.textBody }}>{fmtDate(p.submitted_at || p.created_at)}</td>
               <td className="px-4 py-3">
                 <StatusPill map={PROJECT_STATUS} s={p.status} />
+                {p.paused_at ? <span className="block mt-1" title={`Off the site since ${fmtDate(p.paused_at, true)}`}><Pill tone="warning">{pausedLabel(p)}</Pill></span> : null}
                 {p.review_note && p.status !== 'approved' ? <span className="block text-[11px] mt-1 max-w-[180px]" style={{ color: T.textSecondary }}>{p.review_note}</span> : null}
               </td>
-              <td className="px-4 py-3"><div className="flex flex-wrap gap-1.5 max-w-[260px]">{buttons('project', p)}</div></td>
+              <td className="px-4 py-3"><div className="flex flex-wrap gap-1.5 max-w-[260px]">{p.developer?.status === 'deleted' ? <span className="text-[11.5px]" style={{ color: T.textMuted }}>Account deleted</span> : buttons('project', p)}</div></td>
             </tr>
           ))}
         </TableBox>
@@ -241,6 +257,7 @@ export default function DeveloperApprovalsPage() {
                 <div className="text-[12px] mt-1" style={{ color: T.textSecondary }}>Signed up {fmtDate(dev.created_at, true)}{dev.reviewed_at ? ` · last review ${fmtDate(dev.reviewed_at, true)} by ${dev.reviewed_by || '—'}` : ''}</div>
               </div>
             </div>
+            {dev.status === 'deleted' ? <div className="text-[12.5px] px-3 py-2 rounded-[10px]" style={{ background: T.bgSurface, color: T.textBody }}>Account deleted {fmtDate(dev.deleted_at, true)}{dev.deleted_by ? ` by ${dev.deleted_by}` : ''}. Nothing of it is on the site; the person can sign up again as a new developer.</div> : null}
             {dev.review_note ? <div className="text-[12.5px] px-3 py-2 rounded-[10px]" style={{ background: dev.status === 'rejected' || dev.status === 'suspended' ? T.dangerSurface : T.infoSurface, color: dev.status === 'rejected' || dev.status === 'suspended' ? T.danger : T.info }}>Team note: {dev.review_note}</div> : null}
             <Section title="Company">
               <InfoList rows={[
@@ -262,6 +279,7 @@ export default function DeveloperApprovalsPage() {
                   ['Status', <StatusPill key="s" map={SUB_STATUS} s={dev.subscription.status} />],
                   ['Term', `${dev.subscription.term_months} month${dev.subscription.term_months > 1 ? 's' : ''}`], ['Payment', dev.subscription.payment_method],
                   ['Coupon', dev.subscription.coupon_code || '—'], ['First charge', fmtUsd(dev.subscription.quoteToday)],
+                  dev.subscription.pending_plan_code ? ['Pending change', `${dev.subscription.pendingPlanName} from ${fmtDate(dev.subscription.pending_change_at || dev.subscription.current_period_end)} (downgrade at the end of the period)`] : null,
                 ]} />
               ) : <p className="text-[13px]" style={{ color: T.textMuted }}>No plan chosen yet.</p>}
             </Section>
@@ -271,7 +289,7 @@ export default function DeveloperApprovalsPage() {
                   {devProjects.map((p) => (
                     <li key={p.id} className="flex items-center justify-between gap-2 text-[13px]">
                       <button type="button" onClick={() => { setOpenDev(null); setOpenPrj(p.id); }} className="truncate text-left hover:underline" style={{ color: T.textBody }}>{p.name} <span style={{ color: T.textMuted }}>· {p.city} · {p.units.total} units</span></button>
-                      <StatusPill map={PROJECT_STATUS} s={p.status} />
+                      <span className="inline-flex items-center gap-1.5 shrink-0">{p.paused_at ? <Pill tone="warning">{pausedLabel(p)}</Pill> : null}<StatusPill map={PROJECT_STATUS} s={p.status} /></span>
                     </li>
                   ))}
                 </ul>
@@ -283,13 +301,15 @@ export default function DeveloperApprovalsPage() {
 
       {/* project detail */}
       <Drawer open={!!prj} onClose={() => setOpenPrj(null)} width={720} title={prj?.name} sub={prj ? `${prj.city}${prj.zone ? ` · ${prj.zone}` : ''} · ${prj.developer?.brand || ''}` : null}
-        footer={prj ? buttons('project', prj, true) : null}>
+        footer={prj && prj.developer?.status !== 'deleted' ? buttons('project', prj, true) : null}>
         {prj ? (
           <>
             <div className="flex flex-wrap items-center gap-2">
               <StatusPill map={PROJECT_STATUS} s={prj.status} />
+              {prj.paused_at ? <Pill tone="warning">{pausedLabel(prj)} since {fmtDate(prj.paused_at)}</Pill> : null}
               {prj.status === 'approved' && prj.slug ? <span className="text-[12px] inline-flex items-center gap-1" style={{ color: T.textSecondary }}><ExternalLink className="w-3.5 h-3.5" />/proyectos/{prj.city_slug}/{prj.slug}</span> : null}
             </div>
+            {prj.paused_at ? <div className="text-[12.5px] px-3 py-2 rounded-[10px]" style={{ background: T.warningSurface, color: T.warning }}>{prj.paused_reason === 'plan_limit' ? 'Paused because the plan allows fewer projects: it is off the site with its units and comes back when the developer upgrades or picks it to stay live.' : 'Paused: the project and its units are off the site.'}</div> : null}
             {prj.review_note ? <div className="text-[12.5px] px-3 py-2 rounded-[10px]" style={{ background: T.infoSurface, color: T.info }}>Team note: {prj.review_note}</div> : null}
             <Section title="Project">
               <InfoList rows={[

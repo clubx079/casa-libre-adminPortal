@@ -222,14 +222,23 @@ function AllowFilters({ f, countries }) {
   );
 }
 
+// Phones with the app installed NOW (owner 2026-12-07: show this instead of the 12-month store
+// downloads, which also count deleted apps and re-downloads). Android = Google Play's own count
+// (Active Device Installs, every country). iPhone = iPhones that opened the app and didn't delete
+// it, because Apple gives no installed-now number. Team phones included, like Google's count.
+function installedNow(store, phones = []) {
+  const ios = phones.filter((p) => p.platform === 'ios' && p.status !== 'gone').length;
+  const android = store?.androidActive ?? null;
+  return { ios, android, total: android == null ? null : android + ios };
+}
+
 function LiveNow({ d, f, store }) {
   const t = d.totals;
   const s = store;
   const wantIos = f.os !== 'android';
   const wantAndroid = f.os !== 'ios';
-  const dl = !s ? null : f.os === 'ios' ? s.ios : f.os === 'android' ? s.android : (s.ios != null && s.android != null ? s.ios + s.android : null);
-  const terr = s?.iosByTerritory || {};
-  const iosHere = !s ? null : f.ccs.reduce((n, c) => n + (Number(terr[c.toUpperCase()]) || 0), 0);
+  const inst = installedNow(s, d.phones);
+  const instNow = f.os === 'ios' ? inst.ios : f.os === 'android' ? inst.android : inst.total;
   const split = f.os === 'all';
   return (
     <Card title="Right now" sub={`The current state of every phone with the app in ${f.place}${f.os !== 'all' ? ` (${PHONE[f.os]} only)` : ''}${f.days ? ` used in the last ${f.days} days` : ''} — each phone counted once, in the one state it is in today (ON + not allowed yet + OFF = phones with the app). Not added up over time. Team phones left out.`}>
@@ -240,11 +249,11 @@ function LiveNow({ d, f, store }) {
         <Metric label="App deleted" value={t.gone} sub="not counted in phones with the app" />
       </div>
       <div className="px-5 pb-4 pt-3 border-t border-ink/5 grid grid-cols-2 sm:grid-cols-3 gap-4">
-        <Metric label={`Store downloads (12 months)${f.os !== 'all' ? ` · ${PHONE[f.os]}` : ''}`} value={dl} sub={s ? `${split ? `${fmt(s.ios)} iPhone · ${fmt(s.android)} Android · ` : ''}every country, re-downloads included` : 'Loading the store reports — refresh in a minute'} />
-        {wantIos ? <Metric label={`iPhone downloads in ${f.place}`} value={iosHere} sub="App Store, 12 months (Google Play doesn’t split by country here)" /> : null}
-        {wantAndroid ? <Metric label="Android phones with the app installed now" value={s?.androidActive ?? null} sub="Google Play, every country (Apple gives no such number)" /> : null}
+        <Metric label={`App installed on phones now${f.os !== 'all' ? ` · ${PHONE[f.os]}` : ''}`} value={instNow} sub={s ? (split ? `${fmt(inst.android)} Android · ${fmt(inst.ios)} iPhone · deleted apps not counted` : 'deleted apps not counted') : 'Loading Google Play’s numbers — refresh in a minute'} />
+        {wantAndroid ? <Metric label="Android phones with the app now" value={inst.android} sub="Google Play’s own count, every country" /> : null}
+        {wantIos ? <Metric label={`iPhones with the app now${f.ccs.length === 1 ? ` · ${f.place}` : ''}`} value={inst.ios} sub="opened the app and didn’t delete it (Apple gives no installed count)" /> : null}
       </div>
-      <p className="px-5 pb-4 text-[11.5px] text-ink/45">Why ON + not allowed yet + OFF is fewer than downloads: a phone counts here once it opened the app in its country (the app’s own “opened” report). Downloads also count re-downloads and installs never opened. Store downloads are for every country — the stores don’t give them per country, except iPhone.{s?.errors?.length ? ` · ${s.errors.join(' · ')}` : ''}</p>
+      <p className="px-5 pb-4 text-[11.5px] text-ink/45">Installed now counts only phones that have the app today: deleted apps and re-downloads are not in it. It includes team phones (Google counts them too) and Android phones that haven’t opened the app since Nov 2, when the app started reporting opens — that is why it is a bit more than ON + not allowed yet + OFF above.{s?.errors?.length ? ` · ${s.errors.join(' · ')}` : ''}</p>
       {d.note ? <p className="px-5 pb-4 text-[12px] text-ink/50">App opens (PostHog) couldn&apos;t load: {d.note}. Phones are counted from notification sign-ups only.</p> : null}
       {d.errors?.length ? <p className="px-5 pb-4 text-[12px]" style={{ color: '#8A2B16' }}>Couldn&apos;t load: {d.errors.join(' · ')}</p> : null}
     </Card>
@@ -504,13 +513,15 @@ export default async function NotificationsPage({ searchParams }) {
   }
   const raw = Number(searchParams?.days);
   const range = PUSH_RANGES.includes(raw) && searchParams?.days != null ? raw : 30;
-  let d = null; let err = null; let ph = null;
+  let d = null; let err = null; let ph = null; let store = null;
   // phones ON now: the SAME count as Allow notifications → ON (owner 2026-12-06: "Allow says 27,
   // Overview says 22") — each phone once, team phones and quiet-only iPhones left out
   await Promise.all([
     pushFor(cc, range).then((x) => { d = x; }).catch((e) => { err = String(e?.message || e).slice(0, 200); }),
     phonesForMany(pushCountries()).then((x) => { ph = x; }).catch(() => {}),
+    storeTotals().then((x) => { store = x; }).catch(() => {}),
   ]);
+  const inst = ph ? installedNow(store, ph.phones) : null;
   const here = ph ? phoneTotals(ph.phones.filter((p) => p.cc === cc)) : null;
   const onHere = ph ? ph.phones.filter((p) => p.cc === cc && !p.team && p.status === 'on') : [];
   const period = range ? `Last ${range} days` : 'All time';
@@ -560,6 +571,8 @@ export default async function NotificationsPage({ searchParams }) {
                 <Metric label="Never got one" value={d.phones.neverNotified} sub="registered, nothing sent yet" />
                 <Metric label="Switched off in the app" value={offTotal}
                   sub={Object.entries(d.phones.off).map(([c, n]) => `${CHANNEL_LABELS[c]} ${n}`).join(' · ')} />
+                {inst ? <Metric label="App installed on phones now — all countries" value={inst.total}
+                  sub={store ? `${fmt(inst.android)} Android (Google Play) · ${fmt(inst.ios)} iPhone · deleted apps not counted` : 'Loading Google Play’s numbers — refresh in a minute'} /> : null}
               </div>
             </Card>
           </div>

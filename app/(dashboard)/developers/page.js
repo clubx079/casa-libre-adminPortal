@@ -6,7 +6,9 @@ import { useMemo, useState } from 'react';
 import { Search, Building2, ExternalLink } from 'lucide-react';
 import { T, PageHeader, Pill, fmtDate, btnPrimary, btnSecondary, Banner } from '@/components/automations/ui';
 import { useDialog } from '@/components/Dialog';
-import { COUNTRY_NAMES, DEV_STATUS, PROJECT_STATUS, SUB_STATUS, STAGE_LABEL, fmtMoney, fmtUsd, mediaUrl, pausedLabel } from '@/lib/devpackAdmin';
+import { COUNTRY_NAMES, DEV_STATUS, PROJECT_STATUS, SUB_STATUS, STAGE_LABEL, fmtMoney, fmtUsd, mediaUrl, pausedLabel, changeRows } from '@/lib/devpackAdmin';
+
+const CHANGE_LABEL = { brand: 'Brand', legal_name: 'Legal name', tax_id: 'Tax ID', founded_year: 'Founded', website: 'Website', instagram: 'Instagram', facebook: 'Facebook', about: 'About' };
 import {
   DevNav, CountryTag, useToast, Toast, Drawer, TableBox, InfoList, Section, actBtn, useDevData, devCall, PendingSetup, ResultPanel,
   Pending039, deletePrompt, emailLine, errorText,
@@ -14,7 +16,9 @@ import {
 
 const DEV_FILTERS = [['waiting', 'Waiting'], ['all', 'All'], ['approved', 'Approved'], ['suspended', 'Suspended'], ['rejected', 'Rejected'], ['deleted', 'Deleted']];
 const PRJ_FILTERS = [['pending_review', 'Pending review'], ['all', 'All'], ['draft', 'Draft'], ['approved', 'Live'], ['paused', 'Paused'], ['rejected', 'Rejected'], ['suspended', 'Suspended']];
-const devWaiting = (d) => d.status === 'pending' || d.status === 'needs_changes';
+// Waiting = a sign-up to review, or an approved developer's edited company details (040).
+const hasChanges = (d) => !!(d.pending_changes && Object.keys(d.pending_changes).length) && d.status !== 'deleted';
+const devWaiting = (d) => d.status === 'pending' || d.status === 'needs_changes' || hasChanges(d);
 // Deleted developers only show under "Deleted" (owner 2026-12-07: hidden from the normal lists).
 const devMatch = (f, d) => (f === 'deleted' ? d.status === 'deleted' : d.status !== 'deleted' && (f === 'all' || (f === 'waiting' ? devWaiting(d) : d.status === f)));
 // Projects of a deleted developer are paused: they only show under "Paused".
@@ -26,8 +30,8 @@ const DEV_BUTTONS = {
   approved: ['suspend', 'delete'], rejected: ['approve', 'delete'], suspended: ['unsuspend', 'delete'],
 };
 const PRJ_BUTTONS = { pending_review: ['approve', 'changes', 'reject'], draft: ['approve', 'reject'], approved: ['suspend'], rejected: ['approve'], suspended: ['approve'] };
-const LABEL = { approve: 'Approve', changes: 'Ask for changes', reject: 'Reject', suspend: 'Suspend', unsuspend: 'Reactivate', delete: 'Delete account' };
-const DONE = { approve: 'approved', changes: 'asked for changes', reject: 'rejected', suspend: 'suspended', unsuspend: 'reactivated', delete: 'deleted' };
+const LABEL = { approve: 'Approve', changes: 'Ask for changes', reject: 'Reject', suspend: 'Suspend', unsuspend: 'Reactivate', delete: 'Delete account', approve_changes: 'Approve changes', decline_changes: 'Decline changes' };
+const DONE = { approve: 'approved', changes: 'asked for changes', reject: 'rejected', suspend: 'suspended', unsuspend: 'reactivated', delete: 'deleted', approve_changes: 'changes approved', decline_changes: 'changes declined' };
 const DANGER = new Set(['reject', 'suspend', 'delete']);
 // A suspended project's "approve" puts it back on the site: call it Reactivate.
 const labelFor = (kind, row, a) => (kind === 'project' && a === 'approve' && row.status === 'suspended' ? 'Reactivate' : LABEL[a]);
@@ -39,6 +43,8 @@ const PROMPTS = {
     reject: (n) => ({ title: `Reject ${n}?`, message: 'The developer sees this reason in their email.', confirmLabel: 'Reject', tone: 'danger' }),
     suspend: (n) => ({ title: `Suspend ${n}?`, message: 'All their projects and units are hidden from the site until you reactivate the account.', confirmLabel: 'Suspend', tone: 'danger' }),
     unsuspend: (n) => ({ title: `Reactivate ${n}?`, message: 'Their approved projects and units go back on the site.', confirmLabel: 'Reactivate' }),
+    approve_changes: (n) => ({ title: `Approve the changes of ${n}?`, message: 'The new company details replace the current ones on the site. The account and its projects stay as they are. Optional note for the email.', confirmLabel: 'Approve changes' }),
+    decline_changes: (n) => ({ title: `Decline the changes of ${n}?`, message: 'The current details stay. The account and its projects stay live. Tell the developer why (shown in their panel and the email).', confirmLabel: 'Decline changes', required: true }),
   },
   project: {
     approve: (n, row) => (row?.status === 'suspended'
@@ -128,9 +134,13 @@ export default function DeveloperApprovalsPage() {
       reload();
     } finally { setBusy(null); }
   }
-  const buttons = (kind, row, big = false) => ((kind === 'project' ? PRJ_BUTTONS : DEV_BUTTONS)[row.status] || []).map((a) => {
+  const buttonsFor = (kind, row) => [
+    ...(kind === 'developer' && hasChanges(row) ? ['approve_changes', 'decline_changes'] : []),
+    ...((kind === 'project' ? PRJ_BUTTONS : DEV_BUTTONS)[row.status] || []),
+  ];
+  const buttons = (kind, row, big = false) => buttonsFor(kind, row).map((a) => {
     const danger = DANGER.has(a);
-    const positive = a === 'approve' || a === 'unsuspend';
+    const positive = a === 'approve' || a === 'unsuspend' || a === 'approve_changes';
     const text = busy === `${row.id}:${a}` ? 'Saving…' : labelFor(kind, row, a);
     if (big) {
       return (
@@ -202,6 +212,7 @@ export default function DeveloperApprovalsPage() {
               <td className="px-4 py-3 text-[12.5px] whitespace-nowrap" style={{ color: T.textBody }}>{fmtDate(d.created_at)}</td>
               <td className="px-4 py-3">
                 <StatusPill map={DEV_STATUS} s={d.status} />
+                {hasChanges(d) ? <span className="block mt-1"><Pill tone="warning">Changes to approve</Pill></span> : null}
                 {d.status === 'deleted' && d.deleted_at ? <span className="block text-[11px] mt-1 max-w-[180px]" style={{ color: T.textMuted }}>{fmtDate(d.deleted_at)}{d.deleted_by ? ` by ${d.deleted_by}` : ''}</span> : null}
                 {d.review_note && d.status !== 'approved' ? <span className="block text-[11px] mt-1 max-w-[180px]" style={{ color: T.textSecondary }}>{d.review_note}</span> : null}
               </td>
@@ -259,6 +270,13 @@ export default function DeveloperApprovalsPage() {
             </div>
             {dev.status === 'deleted' ? <div className="text-[12.5px] px-3 py-2 rounded-[10px]" style={{ background: T.bgSurface, color: T.textBody }}>Account deleted {fmtDate(dev.deleted_at, true)}{dev.deleted_by ? ` by ${dev.deleted_by}` : ''}. Nothing of it is on the site; the person can sign up again as a new developer.</div> : null}
             {dev.review_note ? <div className="text-[12.5px] px-3 py-2 rounded-[10px]" style={{ background: dev.status === 'rejected' || dev.status === 'suspended' ? T.dangerSurface : T.infoSurface, color: dev.status === 'rejected' || dev.status === 'suspended' ? T.danger : T.info }}>Team note: {dev.review_note}</div> : null}
+            {hasChanges(dev) ? (
+              <Section title="Changes waiting for approval">
+                <p className="text-[12.5px] mb-2" style={{ color: T.textSecondary }}>Sent {fmtDate(dev.changes_submitted_at, true)}. The account and its projects stay live with the current details until you approve.</p>
+                <InfoList rows={changeRows(dev).map((r) => [CHANGE_LABEL[r.field] || r.field, <span key={r.field} className="break-words"><span style={{ color: T.textMuted }}>{r.from == null || r.from === '' ? '(empty)' : String(r.from)}</span>{' → '}<b>{r.to == null || r.to === '' ? '(empty)' : String(r.to)}</b></span>])} />
+              </Section>
+            ) : null}
+            {!hasChanges(dev) && dev.changes_note ? <div className="text-[12.5px] px-3 py-2 rounded-[10px]" style={{ background: T.bgSurface, color: T.textBody }}>Last changes declined: {dev.changes_note}</div> : null}
             <Section title="Company">
               <InfoList rows={[
                 ['Brand', dev.brand], ['Legal name', dev.legal_name], ['Tax ID', dev.tax_id ? <span key="t" className="font-mono">{dev.tax_id}</span> : '—'],

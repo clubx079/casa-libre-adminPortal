@@ -226,10 +226,21 @@ function AllowFilters({ f, countries }) {
 // downloads, which also count deleted apps and re-downloads). Android = Google Play's own count
 // (Active Device Installs, every country). iPhone = iPhones that opened the app and didn't delete
 // it, because Apple gives no installed-now number. Team phones included, like Google's count.
+// The sum is shown on the page (owner 2026-12-07: "the math is not working"): installed now =
+// ON + not allowed yet + OFF (the phones we see, team left out) + team phones + Android phones
+// Google counts that haven't opened the app since Nov 2 (the app's "opened" report starts then).
 function installedNow(store, phones = []) {
-  const ios = phones.filter((p) => p.platform === 'ios' && p.status !== 'gone').length;
-  const android = store?.androidActive ?? null;
-  return { ios, android, total: android == null ? null : android + ios };
+  const seen = phones.filter((p) => p.status !== 'gone');
+  const ios = seen.filter((p) => p.platform === 'ios').length;
+  const ourAndroid = seen.filter((p) => p.platform === 'android').length;
+  const other = seen.length - ios - ourAndroid;   // platform not known yet
+  const google = store?.androidActive ?? null;
+  const android = google == null ? null : Math.max(google, ourAndroid);
+  return {
+    ios, android, team: seen.filter((p) => p.team).length,
+    unseen: android == null ? null : android - ourAndroid,
+    total: android == null ? null : android + ios + other,
+  };
 }
 
 function LiveNow({ d, f, store }) {
@@ -253,7 +264,12 @@ function LiveNow({ d, f, store }) {
         {wantAndroid ? <Metric label="Android phones with the app now" value={inst.android} sub="Google Play’s own count, every country" /> : null}
         {wantIos ? <Metric label={`iPhones with the app now${f.ccs.length === 1 ? ` · ${f.place}` : ''}`} value={inst.ios} sub="opened the app and didn’t delete it (Apple gives no installed count)" /> : null}
       </div>
-      <p className="px-5 pb-4 text-[11.5px] text-ink/45">Installed now counts only phones that have the app today: deleted apps and re-downloads are not in it. It includes team phones (Google counts them too) and Android phones that haven’t opened the app since Nov 2, when the app started reporting opens — that is why it is a bit more than ON + not allowed yet + OFF above.{s?.errors?.length ? ` · ${s.errors.join(' · ')}` : ''}</p>
+      {inst.total != null && f.ccSel === 'all' && f.os === 'all' && !f.days ? (
+        <p className="px-5 pb-2 text-[12.5px] text-ink/70">
+          <span className="font-semibold text-ink">{fmt(inst.total)} installed now</span> = {fmt(t.on)} ON + {fmt(t.notYet)} not allowed yet + {fmt(t.turnedOff)} OFF + {fmt(inst.team)} team phones + {fmt(inst.unseen)} Android phones that haven’t opened the app since Nov 2
+        </p>
+      ) : null}
+      <p className="px-5 pb-4 text-[11.5px] text-ink/45">Installed now counts only phones that have the app today: deleted apps and re-downloads are not in it. ON + not allowed yet + OFF are the phones we can see (team left out). Google also counts Android phones that haven’t opened the app since Nov 2, when the app started reporting opens, so we can’t see their notification state until they open it again. The sum is shown for all countries, all phones and all time (Google’s count is every country).{s?.errors?.length ? ` · ${s.errors.join(' · ')}` : ''}</p>
       {d.note ? <p className="px-5 pb-4 text-[12px] text-ink/50">App opens (PostHog) couldn&apos;t load: {d.note}. Phones are counted from notification sign-ups only.</p> : null}
       {d.errors?.length ? <p className="px-5 pb-4 text-[12px]" style={{ color: '#8A2B16' }}>Couldn&apos;t load: {d.errors.join(' · ')}</p> : null}
     </Card>

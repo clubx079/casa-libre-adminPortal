@@ -11,7 +11,7 @@ import { COUNTRY_NAMES } from '@/lib/devpackAdmin';
 import { leadsCsv } from '@/lib/devLeadsCore';
 import { CountryTag, Drawer, TableBox, InfoList, Section, Stat, useDevData } from '@/components/developers/ui';
 
-const KIND_TONE = { whatsapp: 'success', website: 'info', instagram: 'warning', facebook: 'info', brochure: 'neutral' };
+const KIND_TONE = { whatsapp: 'success', website: 'info', instagram: 'warning', facebook: 'info', brochure: 'neutral', share: 'warning' };
 const TABS = [['leads', 'Leads'], ['clicks', 'Clicks'], ['projects', 'By project']];
 const muted = { color: T.textMuted };
 const body = { color: T.textBody };
@@ -104,7 +104,7 @@ export default function DevelopmentLeadsPage() {
   return (
     <div className="space-y-5">
       <PageHeader title="New development leads"
-        sub={<span className="inline-flex flex-wrap items-center gap-2">People who left their contact details on a new development page, and every WhatsApp, website, Instagram and Facebook click (last {data?.days || 180} days). {country ? <CountryTag cc={country} /> : null}</span>}
+        sub={<span className="inline-flex flex-wrap items-center gap-2">People who left their contact details on a new development page, and every WhatsApp, website, Instagram, Facebook, brochure and shared-link click (last {data?.days || 180} days). {country ? <CountryTag cc={country} /> : null}</span>}
         action={tab === 'leads' && leads.length ? <button type="button" className={btnSecondary} style={{ borderColor: T.borderLight, color: T.textPrimary }} onClick={downloadCsv}><Download className="w-3.5 h-3.5" /> Download CSV</button> : null} />
       {data?.pending ? (
         <Banner tone="warning">
@@ -121,7 +121,7 @@ export default function DevelopmentLeadsPage() {
         <Stat label="Leads" value={t.leads ?? '—'} hint={`${t.leads7 ?? 0} in the last 7 days · ${t.callbacks ?? 0} asked to be called`} />
         <Stat label="Went on to WhatsApp" value={t.leads ? `${Math.round((100 * (t.waOpened || 0)) / t.leads)}%` : '—'} hint={`${t.waOpened ?? 0} of ${t.leads ?? 0} leads opened WhatsApp`} />
         <Stat label="WhatsApp opens" value={t.whatsapp ?? '—'} hint="all project WhatsApp buttons" />
-        <Stat label="Developer site visits" value={(t.website ?? 0) + (t.social ?? 0)} hint={`${t.website ?? 0} website · ${t.social ?? 0} Instagram / Facebook`} />
+        <Stat label="Developer site visits" value={(t.website ?? 0) + (t.social ?? 0)} hint={`${t.website ?? 0} website · ${t.social ?? 0} Instagram / Facebook · ${t.brochure ?? 0} brochure · ${t.share ?? 0} from shared links`} />
       </div>
 
       <Funnel f={data?.funnel} />
@@ -194,7 +194,7 @@ export default function DevelopmentLeadsPage() {
       ) : null}
 
       {tab === 'projects' ? (
-        <TableBox head={['Project', 'Developer', 'Tapped WhatsApp', 'Filled the form', 'Tap to form', 'Leads', 'Went on to WhatsApp', 'Asked to be called', 'WhatsApp opens', 'Website', 'Instagram', 'Facebook']} minWidth={1300}
+        <TableBox head={['Project', 'Developer', 'Tapped WhatsApp', 'Filled the form', 'Tap to form', 'Leads', 'Went on to WhatsApp', 'Asked to be called', 'WhatsApp opens', 'Website', 'Instagram', 'Facebook', 'Brochure', 'Shared link visits']} minWidth={1450}
           empty={loading && !data ? 'Loading…' : projects.length ? null : 'No activity yet.'}>
           {projects.map((p) => (
             <tr key={p.id} className="border-b" style={{ borderColor: T.borderLight }}>
@@ -203,7 +203,7 @@ export default function DevelopmentLeadsPage() {
                 <span className="block text-[11px] font-normal" style={muted}>{p.city || ''}</span>
               </td>
               <td className="px-4 py-3 text-[12.5px]" style={body}>{p.developer || '—'}</td>
-              {[p.whatsapp_tap, p.tapsFilled, p.tapToForm == null ? '—' : `${p.tapToForm}%`, p.leads, p.waOpened, p.leadsCallback, p.whatsapp, p.website, p.instagram, p.facebook].map((n, i) => (
+              {[p.whatsapp_tap, p.tapsFilled, p.tapToForm == null ? '—' : `${p.tapToForm}%`, p.leads, p.waOpened, p.leadsCallback, p.whatsapp, p.website, p.instagram, p.facebook, p.brochure, p.share].map((n, i) => (
                 <td key={i} className="px-4 py-3 text-[13px] tabular-nums" style={body}>{n}</td>
               ))}
             </tr>

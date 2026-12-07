@@ -260,6 +260,29 @@ export default function AdminShell({ admin, pages = null, lang = 'es', countries
 
   const item = ([href, label, ic], nested) => {
     const on = isActive(href);
+    // Notifications: its four sections are sidebar links (owner 2026-12-07: no tab bar on the page).
+    if (href === '/notifications') {
+      const tab = searchParams.get('tab') || 'overview';
+      const subs = [['/notifications', 'Overview', 'overview'], ['/notifications?tab=allow', 'Allow notifications', 'allow'], ['/notifications?tab=send', 'Send a notification', 'send'], ['/notifications?tab=settings', 'Settings', 'settings']];
+      return (
+        <div key={href} className="flex flex-col gap-0.5">
+          <Link href={href} onClick={() => setOpen(false)} className={`flex items-center gap-3 ${nested ? 'px-3 py-2 text-[13.5px]' : 'px-3.5 py-2.5 text-[14px]'} rounded-input font-medium ${on ? 'text-ink' : 'text-ink/70 hover:bg-ink/5'}`}>
+            <span className="text-ink/55"><Icon name={ic} /></span>
+            {label}
+          </Link>
+          {on && (
+            <div className="ml-[24px] flex flex-col gap-0.5 border-l border-ink/12 pl-2.5">
+              {subs.map(([shref, slabel, skey]) => (
+                <Link key={shref} href={shref} onClick={() => setOpen(false)} aria-current={tab === skey ? 'page' : undefined}
+                  className={`px-3 py-1.5 rounded-input text-[13px] font-medium transition-colors ${tab === skey ? 'bg-ink text-paper' : 'text-ink/60 hover:bg-ink/5'}`}>
+                  {slabel}
+                </Link>
+              ))}
+            </div>
+          )}
+        </div>
+      );
+    }
     // Properties splits into two sub-tabs: Scraped (competitor scrapers) and Originals (buyer-portal submissions).
     if (href === '/properties') {
       const subs = [['/properties?kind=scraped', 'Scraped', 'scraped'], ['/properties?kind=originals', 'Originals', 'originals']];

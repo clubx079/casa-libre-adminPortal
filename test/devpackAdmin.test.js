@@ -165,6 +165,21 @@ describe('config validation', () => {
     const v = validateConfig({ prepay: { 6: 0, 12: 100 }, founding: { pct: 0 }, plans: [{ code: 'proyecto', priceUsd: 0, zones: 0 }] }, CONFIG_ROW);
     expect(v.ok).toBe(true);
   });
+  it('coupon months: at most 6 (the coupon comes off the first up-front charge)', () => {
+    expect(validateConfig({ founding: { months: 6 } }, CONFIG_ROW).ok).toBe(true);
+    expect(validateConfig({ founding: { months: 7 } }, CONFIG_ROW).errors).toEqual(['founding.months']);
+  });
+  it('a saved config prices the website checkout: up front, with the renamed coupon (any case)', () => {
+    const v = validateConfig({ plans: [{ code: 'destacado', priceUsd: 500 }], prepay: { 6: 20, 12: 30 }, founding: { code: 'socio', pct: 40, months: 2, minTerm: 6 } }, CONFIG_ROW);
+    expect(v.ok).toBe(true);
+    const plan = v.row.plans.find((p) => p.code === 'destacado');
+    const six = v.row.prepay.find((t) => t.months === 6);
+    const q = quote(plan, six, 'Socio', { ...v.row.founding, used: 0 });
+    expect(q.valid).toBe(true);
+    expect(q.today).toBe(2200);        // 2 × 300 + 4 × 400, up front
+    expect(q.periodPrice).toBe(2400);  // then 6 × 400 every 6 months
+    expect(quote(plan, six, 'FUNDADOR', { ...v.row.founding, used: 0 }).error).toBe('unknown');
+  });
   it('founding spots left never go below 0', () => {
     expect(foundingLeft(10, 3)).toBe(7);
     expect(foundingLeft(2, 5)).toBe(0);

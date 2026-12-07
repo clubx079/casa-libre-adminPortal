@@ -6,7 +6,7 @@
 import { useEffect, useState } from 'react';
 import { T, CARD, PageHeader, Pill, inputCls, btnPrimary, btnSecondary, Banner } from '@/components/automations/ui';
 import { COUNTRY_NAMES, fmtUsd, validateNotifyEmails, MAX_NOTIFY_EMAILS } from '@/lib/devpackAdmin';
-import { DevNav, CountryTag, useToast, Toast, Field, useDevData, devCall, PendingSetup, ResultPanel } from '@/components/developers/ui';
+import { CountryTag, useToast, Toast, Field, useDevData, devCall, PendingSetup, ResultPanel } from '@/components/developers/ui';
 
 const cellInput = 'w-[92px] px-2 py-1.5 rounded-[8px] border border-ink/20 bg-white text-[13px] tabular-nums outline-none focus:border-ink/60';
 const num = (v) => (v === '' ? '' : Number(v));
@@ -16,7 +16,7 @@ const PLAN_NUMS = [
   ['maxWhatsapp', 'Max WhatsApp numbers'], ['zones', 'Sponsored zones'], ['nearbyKm', 'Nearby box km'],
 ];
 const PLAN_BOOLS = [['logoPin', 'Logo pin'], ['nearbyBox', 'Nearby box'], ['active', 'Active'], ['comingSoon', 'Coming soon']];
-const FOUNDING_NUMS = [['pct', '% off'], ['months', 'For months'], ['minTerm', 'Min. term (months)'], ['perCountry', 'Spots per country'], ['badgeMonths', 'Badge months']];
+const FOUNDING_NUMS = [['pct', '% off'], ['months', 'For months (max 6)'], ['minTerm', 'Min. term (months)'], ['perCountry', 'Spots per country'], ['badgeMonths', 'Badge months']];
 const MODES = [['off', 'Off', 'Nobody sees developer packages.'], ['hidden', 'Hidden', 'Only the emails below see them (quiet launch).'], ['on', 'On', 'Public for everyone.']];
 
 function Box({ title, sub, aside, children }) {
@@ -35,7 +35,7 @@ function Box({ title, sub, aside, children }) {
 }
 
 // "Approval needed" emails (owner 2026-12-07): new developer, developer re-sent after changes, new
-// project, project re-sent, bank transfer requested — the website sends them ONLY to this list
+// project, project re-sent — the website sends them ONLY to this list
 // (dev_package_config.notify_emails, migration 039; empty → the server default address).
 function ApprovalEmails() {
   const { data, error, reload } = useDevData('/api/developers/notify-emails');
@@ -68,7 +68,7 @@ function ApprovalEmails() {
   }
 
   return (
-    <Box title="Approval emails" sub="Who gets the 'approval needed' emails: new developer, developer sent again after changes, new project, project sent again, bank transfer requested."
+    <Box title="Approval emails" sub="Who gets the 'approval needed' emails: new developer, developer sent again after changes, new project, project sent again."
       aside={data?.ready ? (
         <div className="flex items-center gap-2">
           {dirty ? <button type="button" className={btnSecondary} style={{ borderColor: T.borderLight }} onClick={() => { setList(saved); setBad([]); }}>Discard</button> : null}
@@ -169,7 +169,6 @@ export default function DeveloperPlansPage() {
   return (
     <div className="space-y-5">
       <PageHeader title="Plans, prices & coupons" sub={<span className="inline-flex flex-wrap items-center gap-2">What developers pay and what each plan includes. {country ? <CountryTag cc={country} /> : null}</span>} action={form ? saveBar : null} />
-      <DevNav />
       {data?.pending === true ? <PendingSetup country={country} /> : null}
       {error ? <Banner>Could not load: {error}</Banner> : null}
       {data?.config?.missing && !data?.pending ? <Banner tone="warning">No settings row in this country yet — saving creates it.</Banner> : null}
@@ -233,7 +232,7 @@ export default function DeveloperPlansPage() {
           </Box>
 
           <div className="grid gap-5 grid-cols-1 xl:grid-cols-2">
-            <Box title="Prepay discounts" sub="A longer term lowers every monthly charge (billed month by month, committed for the term).">
+            <Box title="Prepay discounts" sub="6 and 12 months are charged up front for the whole term, at the discounted monthly price, and renew for the same term. Monthly is charged every month.">
               <div className="space-y-3">
                 {[6, 12].map((m) => {
                   const pct = Number(form.prepay[m]) || 0;
@@ -243,14 +242,14 @@ export default function DeveloperPlansPage() {
                       <span className="w-[90px]">{m} months →</span>
                       <input type="number" min="0" max="100" className={cellInput} style={errStyle(`prepay.${m}`)} value={form.prepay[m]} onChange={(e) => setForm({ ...form, prepay: { ...form.prepay, [m]: num(e.target.value) } })} aria-label={`${m} months %`} />
                       <span>% off</span>
-                      {destacado ? <span className="text-[12px]" style={{ color: T.textMuted }}>e.g. Destacado {fmtUsd(Math.round(Number(destacado.priceUsd) * (1 - pct / 100) * 100) / 100)}/month</span> : null}
+                      {destacado ? <span className="text-[12px]" style={{ color: T.textMuted }}>e.g. Destacado {fmtUsd(Math.round(Number(destacado.priceUsd) * (1 - pct / 100) * 100) / 100)}/month = {fmtUsd(Math.round(Number(destacado.priceUsd) * (1 - pct / 100) * 100) / 100 * m)} up front every {m} months</span> : null}
                     </div>
                   );
                 })}
               </div>
             </Box>
 
-            <Box title="FUNDADOR coupon" sub="First developers per country: % off the list price for the first months, on a long enough term."
+            <Box title="FUNDADOR coupon" sub="First developers per country: % off the list price for the first months, on a long enough term. On a 6 or 12-month term it comes off the first up-front charge, so it covers at most 6 months. Developers type the code on the website (not case-sensitive); once per company tax ID."
               aside={<label className="inline-flex items-center gap-2 text-[13px]" style={{ color: T.textBody }}><input type="checkbox" checked={!!form.founding.active} onChange={(e) => setForm({ ...form, founding: { ...form.founding, active: e.target.checked } })} />Active</label>}>
               <div className="grid gap-3 grid-cols-2 md:grid-cols-3">
                 <Field label="Code"><input className={`${inputCls} uppercase font-mono`} style={errStyle('founding.code')} value={form.founding.code} onChange={(e) => setForm({ ...form, founding: { ...form.founding, code: e.target.value.toUpperCase() } })} /></Field>

@@ -10,7 +10,7 @@ import { COUNTRY_NAMES, DEV_STATUS, PROJECT_STATUS, SUB_STATUS, STAGE_LABEL, fmt
 
 const CHANGE_LABEL = { brand: 'Brand', legal_name: 'Legal name', tax_id: 'Tax ID', founded_year: 'Founded', website: 'Website', instagram: 'Instagram', facebook: 'Facebook', about: 'About' };
 import {
-  DevNav, CountryTag, useToast, Toast, Drawer, TableBox, InfoList, Section, actBtn, useDevData, devCall, PendingSetup, ResultPanel,
+  CountryTag, useToast, Toast, Drawer, TableBox, InfoList, Section, actBtn, useDevData, devCall, PendingSetup, ResultPanel,
   Pending039, deletePrompt, emailLine, errorText,
 } from '@/components/developers/ui';
 
@@ -161,7 +161,6 @@ export default function DeveloperApprovalsPage() {
     <div className="space-y-5">
       <PageHeader title="Developer approvals"
         sub={<span className="inline-flex flex-wrap items-center gap-2">Approve developers and every new project before it goes live on Casa-Libre. {country ? <CountryTag cc={country} /> : null}{data?.mode ? <span className="text-[11.5px]" style={{ color: T.textMuted }}>mode: {data.mode}</span> : null}</span>} />
-      <DevNav />
       {data?.pending === true ? <PendingSetup country={country} /> : null}
       {error ? <Banner>Could not load: {error}</Banner> : null}
       {data && data.pending !== true && data.v2 === false ? <Pending039 country={country} /> : null}

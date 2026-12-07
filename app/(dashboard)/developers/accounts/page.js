@@ -11,7 +11,7 @@ import { T, CARD, PageHeader, Pill, fmtDate, inputCls, btnPrimary, btnSecondary,
 import { useDialog } from '@/components/Dialog';
 import { COUNTRY_NAMES, DEV_STATUS, PROJECT_STATUS, SUB_STATUS, INVOICE_STATUS, STAGE_LABEL, fmtUsd, pausedLabel, invoiceReasonLabel } from '@/lib/devpackAdmin';
 import {
-  DevNav, CountryTag, useToast, Toast, Drawer, TableBox, Field, InfoList, Section, Stat, useDevData, devCall, PendingSetup, ResultPanel,
+  CountryTag, useToast, Toast, Drawer, TableBox, Field, InfoList, Section, Stat, useDevData, devCall, PendingSetup, ResultPanel,
   Pending039, deletePrompt, emailLine, errorText,
 } from '@/components/developers/ui';
 
@@ -116,7 +116,6 @@ export default function DeveloperAccountsPage() {
   return (
     <div className="space-y-5">
       <PageHeader title="Developer accounts" sub={<span className="inline-flex flex-wrap items-center gap-2">Plans, subscriptions, invoices and projects of every developer. {country ? <CountryTag cc={country} /> : null}</span>} />
-      <DevNav />
       {data?.pending === true ? <PendingSetup country={country} /> : null}
       {error ? <Banner>Could not load: {error}</Banner> : null}
       {data && data.pending !== true && data.v2 === false ? <Pending039 country={country} /> : null}

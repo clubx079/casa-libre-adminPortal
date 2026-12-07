@@ -2,8 +2,6 @@
 // Small shared pieces for the Developer packages screens (/developers…). Builds on the admin
 // tokens in components/automations/ui.js so these pages look like the rest of the admin.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import Link from 'next/link';
-import { usePathname } from 'next/navigation';
 import { T, CARD, Banner, Pill } from '@/components/automations/ui';
 import { COUNTRY_NAMES } from '@/lib/devpackAdmin';
 
@@ -139,24 +137,7 @@ export function ResultPanel({ result, onClose }) {
   );
 }
 
-// Links between the three Developer pages.
-const NAV = [['/developers', 'Approvals'], ['/developers/leads', 'New development leads'], ['/developers/accounts', 'Developer accounts'], ['/developers/plans', 'Plans, prices & coupons']];
-export function DevNav() {
-  const path = usePathname();
-  return (
-    <div className="flex items-center gap-5 border-b overflow-x-auto" style={{ borderColor: T.borderLight }}>
-      {NAV.map(([href, label]) => {
-        const on = path === href;
-        return (
-          <Link key={href} href={href} className="pb-2.5 -mb-px text-[13.5px] font-semibold border-b-2 whitespace-nowrap transition-colors"
-            style={on ? { borderColor: T.textPrimary, color: T.textPrimary } : { borderColor: 'transparent', color: T.textSecondary }}>
-            {label}
-          </Link>
-        );
-      })}
-    </div>
-  );
-}
+// (The Developer pages are reached from the sidebar's Developers section: no tab bar on the pages.)
 
 export function CountryTag({ cc }) {
   return (

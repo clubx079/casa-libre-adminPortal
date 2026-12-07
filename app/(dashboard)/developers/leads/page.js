@@ -9,7 +9,7 @@ import { Search, Download } from 'lucide-react';
 import { T, PageHeader, Pill, Banner, fmtDate, btnSecondary } from '@/components/automations/ui';
 import { COUNTRY_NAMES } from '@/lib/devpackAdmin';
 import { leadsCsv } from '@/lib/devLeadsCore';
-import { DevNav, CountryTag, Drawer, TableBox, InfoList, Section, Stat, useDevData } from '@/components/developers/ui';
+import { CountryTag, Drawer, TableBox, InfoList, Section, Stat, useDevData } from '@/components/developers/ui';
 
 const KIND_TONE = { whatsapp: 'success', website: 'info', instagram: 'warning', facebook: 'info', brochure: 'neutral' };
 const TABS = [['leads', 'Leads'], ['clicks', 'Clicks'], ['projects', 'By project']];
@@ -106,7 +106,6 @@ export default function DevelopmentLeadsPage() {
       <PageHeader title="New development leads"
         sub={<span className="inline-flex flex-wrap items-center gap-2">People who left their contact details on a new development page, and every WhatsApp, website, Instagram and Facebook click (last {data?.days || 180} days). {country ? <CountryTag cc={country} /> : null}</span>}
         action={tab === 'leads' && leads.length ? <button type="button" className={btnSecondary} style={{ borderColor: T.borderLight, color: T.textPrimary }} onClick={downloadCsv}><Download className="w-3.5 h-3.5" /> Download CSV</button> : null} />
-      <DevNav />
       {data?.pending ? (
         <Banner tone="warning">
           <b>Lead tracking is not set up in {COUNTRY_NAMES[country] || 'this country'} yet.</b> Run{' '}

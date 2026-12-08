@@ -148,9 +148,9 @@ describe('upgrade paid by bank transfer', () => {
   });
   it('the quote follows the new list price with the same term discount; commitment at least the new minimum', () => {
     const fx = upgradeEffects(sub, inv, cfg, projects, { now: NOW });
-    expect(fx.subPatch.quote.schedule.map((r) => r.amount)).toEqual(Array(6).fill(359.1));   // 399 − 10%
+    expect(fx.subPatch.quote.schedule.map((r) => r.amount)).toEqual(Array(6).fill(116.1));   // 129 − 10%
     expect(fx.subPatch.quote.upgradedFrom).toBe('proyecto');
-    expect(nextBankInvoice({ ...sub, ...fx.subPatch }, []).amount).toBe(359.1);
+    expect(nextBankInvoice({ ...sub, ...fx.subPatch }, []).amount).toBe(116.1);
     // Destacado needs 3 months from today (2027-03-07) > the old commitment end (2027-01-15)
     expect(fx.subPatch.commitment_end).toBe('2027-03-07T12:00:00.000Z');
     const later = upgradeEffects({ ...sub, commitment_end: '2027-06-01T00:00:00.000Z' }, inv, cfg, projects, { now: NOW });
@@ -159,8 +159,8 @@ describe('upgrade paid by bank transfer', () => {
   it('scaleQuote keeps coupon months proportional', () => {
     const fq = quote(proyecto, DEFAULT_PREPAY.find((t) => t.months === 6), 'FUNDADOR', { ...DEFAULT_FOUNDING, used: 0 });
     const s = scaleQuote(fq, proyecto.priceUsd, destacado);
-    expect(s.schedule.slice(0, 3).map((r) => r.amount)).toEqual([199.5, 199.5, 199.5]);   // 50% of 399
-    expect(s.list).toBe(399);
+    expect(s.schedule.slice(0, 3).map((r) => r.amount)).toEqual([64.5, 64.5, 64.5]);   // 50% of 129
+    expect(s.list).toBe(129);
     expect(scaleQuote(null, 149, destacado)).toBeNull();
   });
   it('an unknown plan is refused', () => {

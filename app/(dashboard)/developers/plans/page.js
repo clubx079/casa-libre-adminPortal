@@ -12,7 +12,7 @@ const cellInput = 'w-[92px] px-2 py-1.5 rounded-[8px] border border-ink/20 bg-wh
 const num = (v) => (v === '' ? '' : Number(v));
 
 const PLAN_NUMS = [
-  ['priceUsd', 'Price US$/month'], ['minMonths', 'Min. months'], ['maxProjects', 'Max projects'], ['maxUnits', 'Max units / project'],
+  ['priceUsd', 'Price US$/month'], ['minMonths', 'Min. months'], ['maxProjects', 'Max projects'], ['maxUnits', 'Max units / project (0 = unlimited)'],
   ['maxWhatsapp', 'Max WhatsApp numbers'], ['zones', 'Sponsored zones'], ['nearbyKm', 'Nearby box km'],
 ];
 const PLAN_BOOLS = [['logoPin', 'Logo pin'], ['nearbyBox', 'Nearby box'], ['active', 'Active'], ['comingSoon', 'Coming soon']];

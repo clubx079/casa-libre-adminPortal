@@ -9,6 +9,7 @@ import { useMemo, useState } from 'react';
 import { Search, Building2 } from 'lucide-react';
 import { T, CARD, PageHeader, Pill, fmtDate, inputCls, btnPrimary, btnSecondary, Banner } from '@/components/automations/ui';
 import { useDialog } from '@/components/Dialog';
+import { unitCap } from '@/lib/devpackCore';
 import { COUNTRY_NAMES, DEV_STATUS, PROJECT_STATUS, SUB_STATUS, INVOICE_STATUS, STAGE_LABEL, fmtUsd, pausedLabel, invoiceReasonLabel } from '@/lib/devpackAdmin';
 import {
   CountryTag, useToast, Toast, Drawer, TableBox, Field, InfoList, Section, Stat, useDevData, devCall, PendingSetup, ResultPanel,
@@ -282,7 +283,7 @@ export default function DeveloperAccountsPage() {
                         <tr key={p.id} className="border-t" style={{ borderColor: T.borderLight }}>
                           <td className="px-3 py-2">{p.name}<span className="block text-[11px]" style={{ color: T.textMuted }}>{p.city}{p.zone ? ` · ${p.zone}` : ''}</span></td>
                           <td className="px-3 py-2 whitespace-nowrap">{STAGE_LABEL[p.stage] || p.stage}</td>
-                          <td className="px-3 py-2 tabular-nums" style={{ color: plan && p.units.total > plan.maxUnits ? T.danger : undefined }}>{p.units.available} / {p.units.total}<span className="block text-[11px]" style={{ color: T.textMuted }}>{p.units.active} listed</span></td>
+                          <td className="px-3 py-2 tabular-nums" style={{ color: plan && p.units.total > unitCap(plan) ? T.danger : undefined }}>{p.units.available} / {p.units.total}<span className="block text-[11px]" style={{ color: T.textMuted }}>{p.units.active} listed</span></td>
                           <td className="px-3 py-2"><span className="inline-flex flex-wrap gap-1"><StatusPill map={PROJECT_STATUS} s={p.status} />{p.paused_at ? <span title={`Off the site since ${fmtDate(p.paused_at, true)}`}><Pill tone="warning">{pausedLabel(p)}</Pill></span> : null}</span></td>
                           <td className="px-3 py-2 tabular-nums">{p.enquiries.last30}</td>
                           <td className="px-3 py-2 tabular-nums">{p.enquiries.total}</td>

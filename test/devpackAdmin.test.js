@@ -66,21 +66,21 @@ describe('bank invoices', () => {
   });
 
   const destacado = DEFAULT_PLANS.find((p) => p.code === 'destacado');
-  const q6 = quote(destacado, DEFAULT_PREPAY[1], '', { ...DEFAULT_FOUNDING, used: 0 });   // 6 × 359.10
+  const q6 = quote(destacado, DEFAULT_PREPAY[1], '', { ...DEFAULT_FOUNDING, used: 0 });   // 6 × 116.10 (Roland's pricing: Destacado US$129 − 10 %)
   const sub = { id: 's1', status: 'incomplete', payment_method: 'bank', quote: q6, term_months: 6 };
   it('charges month n = paid invoices + 1 from the stored quote', () => {
-    expect(nextBankInvoice(sub, [])).toEqual({ ok: true, amount: 359.1, month: 1 });
+    expect(nextBankInvoice(sub, [])).toEqual({ ok: true, amount: 116.1, month: 1 });
     const paid = [{ subscription_id: 's1', status: 'paid', kind: 'bank' }, { subscription_id: 's1', status: 'void', kind: 'bank' }, { subscription_id: 'other', status: 'paid', kind: 'bank' }];
-    expect(nextBankInvoice(sub, paid)).toEqual({ ok: true, amount: 359.1, month: 2 });
+    expect(nextBankInvoice(sub, paid)).toEqual({ ok: true, amount: 116.1, month: 2 });
   });
   it('uses the FUNDADOR schedule (50% for 3 months, then the term price)', () => {
     const qf = quote(destacado, DEFAULT_PREPAY[1], 'FUNDADOR', { ...DEFAULT_FOUNDING, used: 0 });
     const s = { ...sub, quote: qf };
     const paid = (n) => Array.from({ length: n }, () => ({ subscription_id: 's1', status: 'paid', kind: 'bank' }));
-    expect(nextBankInvoice(s, paid(0)).amount).toBe(199.5);
-    expect(nextBankInvoice(s, paid(2)).amount).toBe(199.5);
-    expect(nextBankInvoice(s, paid(3)).amount).toBe(359.1);
-    expect(nextBankInvoice(s, paid(9)).amount).toBe(359.1);   // after the commitment: the term price carries on
+    expect(nextBankInvoice(s, paid(0)).amount).toBe(64.5);
+    expect(nextBankInvoice(s, paid(2)).amount).toBe(64.5);
+    expect(nextBankInvoice(s, paid(3)).amount).toBe(116.1);
+    expect(nextBankInvoice(s, paid(9)).amount).toBe(116.1);   // after the commitment: the term price carries on
   });
   it('refuses a second open invoice, a closed subscription or a missing quote', () => {
     expect(nextBankInvoice(sub, [{ subscription_id: 's1', status: 'open', kind: 'bank' }])).toEqual({ ok: false, error: 'open_invoice_exists' });
@@ -126,7 +126,7 @@ describe('config validation', () => {
     const v = validateConfig({}, CONFIG_ROW);
     expect(v.ok).toBe(true);
     expect(v.row.mode).toBe('hidden');
-    expect(v.row.plans.map((p) => p.priceUsd)).toEqual([149, 399, 999]);
+    expect(v.row.plans.map((p) => p.priceUsd)).toEqual([49, 129, 299]);
     expect(v.row.prepay).toEqual([{ months: 1, pct: 0 }, { months: 6, pct: 10 }, { months: 12, pct: 15 }]);
     expect(v.row.founding).toMatchObject({ code: 'FUNDADOR', pct: 50, perCountry: 10 });
   });

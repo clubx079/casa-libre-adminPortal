@@ -1,5 +1,5 @@
 'use client';
-// Ads → Settings (active country). The ads shown on property pages, e.g. a partner like CasaLimpia:
+// Advertisers → Placements (active country). Our advertising clients' cards on property pages, e.g. a partner like CasaLimpia:
 //   who (advertiser, text, image, link) · where (desktop under the contact card / phones under the
 //   photos; all listings or only chosen neighbourhoods, added and removed one by one) ·
 //   when (always or between dates; every day or chosen weekdays; all day or between hours,
@@ -48,7 +48,7 @@ export default function AdsSettingsPage() {
     try {
       const res = editing === 'new' ? await adsCall('/api/ads', 'POST', form) : await adsCall(`/api/ads/${editing}`, 'PATCH', form);
       if (res?.warning === 'wa_needs_032') show('Saved, but the WhatsApp button needs migration 032 on this country’s database first.', 'error');
-      else show(editing === 'new' ? 'Ad created.' : 'Ad saved.');
+      else show(editing === 'new' ? 'Placement created.' : 'Placement saved.');
       close(); reload(); stats.reload();
     } catch (e) {
       setErrors(e.data?.errors || []);
@@ -69,14 +69,14 @@ export default function AdsSettingsPage() {
     <div className="space-y-5" ref={top}>
       <AdsTabs active="settings" />
       <PageHeader
-        title="Ads — Settings"
-        sub={`Ads on property pages in ${COUNTRY_NAMES[country] || country}: who, where (all listings or chosen neighbourhoods) and when (dates, days, hours — ${tz.split('/')[1].replace('_', ' ')} time).`}
-        action={<div className="flex gap-2">{!editing && !data?.pending ? <button type="button" className={btnPrimary} onClick={() => open(null)}>+ New ad</button> : null}</div>}
+        title="Advertisers — Placements"
+        sub={`Advertiser placements on property pages in ${COUNTRY_NAMES[country] || country}: which client, where (all listings or chosen neighbourhoods) and when (dates, days, hours — ${tz.split('/')[1].replace('_', ' ')} time).`}
+        action={<div className="flex gap-2">{!editing && !data?.pending ? <button type="button" className={btnPrimary} onClick={() => open(null)}>+ New placement</button> : null}</div>}
       />
 
-      {error ? <Banner>Could not load the ads: {error}</Banner> : null}
+      {error ? <Banner>Could not load the placements: {error}</Banner> : null}
       {data?.pending ? (
-        <Banner tone="warning"><b>Ads are not set up in {COUNTRY_NAMES[country] || 'this country'} yet.</b> Run <span className="font-mono">migrations/031_ads.sql</span> (buyer portal repo) on this country&apos;s database in the AiroBase SQL editor, then reload. Until then Paraguay shows the built-in CasaLimpia card on every listing.</Banner>
+        <Banner tone="warning"><b>Advertiser placements are not set up in {COUNTRY_NAMES[country] || 'this country'} yet.</b> Run <span className="font-mono">migrations/031_ads.sql</span> (buyer portal repo) on this country&apos;s database in the AiroBase SQL editor, then reload. Until then Paraguay shows the built-in CasaLimpia card on every listing.</Banner>
       ) : null}
 
       {editing ? (
@@ -86,8 +86,8 @@ export default function AdsSettingsPage() {
 
       {!data?.pending && !loading ? (
         <section className="space-y-3">
-          <h2 className="text-[11px] font-mono uppercase tracking-label" style={{ color: T.textMuted }}>{ads.length} ad{ads.length === 1 ? '' : 's'}</h2>
-          {ads.length === 0 ? <div className="rounded-[14px] p-8 text-center text-[13px]" style={{ ...CARD, color: T.textMuted }}>No ads yet. Click “+ New ad”.</div> : null}
+          <h2 className="text-[11px] font-mono uppercase tracking-label" style={{ color: T.textMuted }}>{ads.length} placement{ads.length === 1 ? '' : 's'}</h2>
+          {ads.length === 0 ? <div className="rounded-[14px] p-8 text-center text-[13px]" style={{ ...CARD, color: T.textMuted }}>No placements yet. Click “+ New placement”.</div> : null}
           {ads.map((ad) => {
             const now = statusNow(ad, { tz });
             return (

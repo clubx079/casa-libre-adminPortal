@@ -42,10 +42,12 @@ const GROUPS = [
     ['/bots', 'Bots', 'bolt'],
     ['/ai-usage', 'AI usage', 'chart'],
   ] },
-  { key: 'ads', label: 'Ads', icon: 'chart', items: [
+  // Our paying advertising clients (CasaLimpia first) — not the Google Ads we run (that's Marketing).
+  { key: 'ads', label: 'Advertisers', icon: 'dollar', items: [
     ['/ads', 'Overview', 'chart'],
-    ['/ads/advertisers', 'Advertisers', 'users'],
-    ['/ads/settings', 'Settings', 'bolt'],
+    ['/ads/advertisers', 'Clients', 'users'],
+    ['/ads/settings', 'Placements', 'bolt'],
+    ['/ads/reports', 'Report automation', 'mail'],
   ] },
   { key: 'money', label: 'Money', icon: 'card', items: [
     ['/earnings', 'Earnings', 'card'],
@@ -173,6 +175,14 @@ function Icon({ name }) {
       <svg {...p}>
         <rect x="2.5" y="5" width="19" height="14" rx="2" />
         <path d="M2.5 10h19" /><path d="M6.5 15h4" />
+      </svg>
+    );
+  if (name === 'dollar')
+    return (
+      <svg {...p}>
+        <circle cx="12" cy="12" r="9" />
+        <path d="M15 9.2c-.6-1-1.7-1.6-3-1.6-1.7 0-3 .9-3 2.2 0 3 6 1.6 6 4.5 0 1.3-1.3 2.2-3 2.2-1.4 0-2.6-.6-3.1-1.6" />
+        <path d="M12 6v1.6M12 16.5V18" />
       </svg>
     );
   if (name === 'user')

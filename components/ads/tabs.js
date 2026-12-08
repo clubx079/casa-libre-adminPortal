@@ -1,10 +1,11 @@
 'use client';
-// Tabs across the Ads section: Overview (all ads) · Advertisers · Settings. Each ad has its own
-// page (/ads/<id>) with Analytics / Settings / Preview tabs of its own.
+// Tabs across the Advertisers section (our paying advertising clients; routes stay /ads/…):
+// Overview · Clients · Placements (each client's ad cards + settings) · Report automation. Each
+// placement has its own page (/ads/<id>) with Analytics / Settings / Preview tabs of its own.
 import Link from 'next/link';
 import { T } from '@/components/automations/ui';
 
-const TABS = [['overview', '/ads', 'Overview'], ['advertisers', '/ads/advertisers', 'Advertisers'], ['settings', '/ads/settings', 'All ads · Settings']];
+const TABS = [['overview', '/ads', 'Overview'], ['advertisers', '/ads/advertisers', 'Clients'], ['settings', '/ads/settings', 'Placements · Settings'], ['reports', '/ads/reports', 'Report automation']];
 
 export function TabBar({ tabs, active, onPick }) {
   return (

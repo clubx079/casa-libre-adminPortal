@@ -197,7 +197,7 @@ export default function AdAnalytics({ data, fileName = 'ad', showAds = false, so
 
       <ChartCard
         title="Every day"
-        sub={`${{ clicks: 'WhatsApp chats + website visits', views: 'Views of the ad', split: 'Views: website vs mobile app', splitClicks: 'Clicks: website vs mobile app' }[dayMetric]} per day (${local} time)`}
+        sub={`${{ clicks: 'WhatsApp chats + website visits', views: 'Views of the card', split: 'Views: website vs mobile app', splitClicks: 'Clicks: website vs mobile app' }[dayMetric]} per day (${local} time)`}
         right={<div className="flex flex-wrap items-center gap-3"><Legend items={DAY_SERIES[dayMetric]} /><Toggle value={dayMetric} onChange={setDayMetric} options={[['clicks', 'Clicks'], ['views', 'Views'], ['split', 'Web vs app'], ['splitClicks', 'Clicks web vs app']]} /></div>}
       >
         <StackBars rows={data.days} series={DAY_SERIES[dayMetric]} height={220} tickEvery={tickEvery} xLabel={(r) => shortDay(r.day)}
@@ -210,7 +210,7 @@ export default function AdAnalytics({ data, fileName = 'ad', showAds = false, so
       </ChartCard>
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-        <ChartCard title="Hour of the day" sub={`${local} time — when people see and tap the ad`}
+        <ChartCard title="Hour of the day" sub={`${local} time — when people see and tap the card`}
           right={<Toggle value={hourMetric} onChange={setHourMetric} options={[['clicks', 'Clicks'], ['views', 'Views']]} />}>
           <StackBars rows={data.hours} series={hourMetric === 'clicks' ? SERIES_CLICKS : SERIES_VIEWS} height={190} tickEvery={3} xLabel={(r) => `${String(r.hour).padStart(2, '0')}h`}
             tip={(r) => (<><b>{String(r.hour).padStart(2, '0')}:00–{String(r.hour).padStart(2, '0')}:59</b><div>Views: {n(r.views)}</div><div style={{ color: COLORS.wa }}>WhatsApp: {n(r.wa)}</div><div style={{ color: COLORS.site }}>Website: {n(r.site)}</div></>)} />
@@ -245,7 +245,7 @@ export default function AdAnalytics({ data, fileName = 'ad', showAds = false, so
       </ChartCard>
 
       <div className="grid gap-5 lg:grid-cols-2">
-        <ChartCard title="Listing neighbourhoods" sub="where the listing was when the ad was seen / tapped" right={<Legend items={SERIES_CLICKS} />}>
+        <ChartCard title="Listing neighbourhoods" sub="where the listing was when the card was seen / tapped" right={<Legend items={SERIES_CLICKS} />}>
           <HBars rows={data.areas} label={(r) => r.barrio || '(whole city)'} sub={(r) => r.city} value={(r) => r.clicks} segments={SEGS}
             right={(r) => <>{n(r.clicks)} clicks <span style={{ color: T.textMuted }}>· {n(r.views)} views</span></>} empty="No clicks or views yet." />
         </ChartCard>
@@ -296,7 +296,7 @@ export default function AdAnalytics({ data, fileName = 'ad', showAds = false, so
         {data.listings.length > 50 ? <p className="text-[11.5px]" style={{ color: T.textMuted }}>Top 50 of {n(data.listings.length)} listings. The CSV has every click.</p> : null}
       </Sec>
 
-      <Sec title={`Signed-in people who saw or tapped the ad (${n(data.accounts.length)})`}>
+      <Sec title={`Signed-in people who saw or tapped the card (${n(data.accounts.length)})`}>
         <TableBox head={['Person', 'WhatsApp', 'Website', 'Views', 'IP addresses', 'Last seen']} minWidth={900}
           empty={data.accounts.length ? null : data.visitorData ? 'No signed-in visitors yet — most people browse without an account.' : 'Needs migration 033.'}>
           {data.accounts.slice(0, 100).map((a) => (
@@ -363,8 +363,8 @@ export default function AdAnalytics({ data, fileName = 'ad', showAds = false, so
       </Sec>
 
       {showAds ? (
-        <Sec title={`This advertiser's ads (${data.ads.length})`}>
-          <TableBox head={['Ad', 'Now', 'Views', 'WhatsApp', 'Website', 'Click rate', 'Where', '']} minWidth={1000}>
+        <Sec title={`This client's placements (${data.ads.length})`}>
+          <TableBox head={['Placement', 'Now', 'Views', 'WhatsApp', 'Website', 'Click rate', 'Where', '']} minWidth={1000}>
             {data.ads.map((ad) => {
               const perf = data.perAd.find((x) => x.id === ad.id) || {};
               const now = statusNow(ad, { tz });
@@ -386,7 +386,7 @@ export default function AdAnalytics({ data, fileName = 'ad', showAds = false, so
       ) : null}
 
       <div className="rounded-[14px] p-4 text-[12px] leading-relaxed" style={{ ...CARD, background: T.bgSurface, color: T.textSecondary }}>
-        <b style={{ color: T.textPrimary }}>How this is counted.</b> A view = the ad card at least half on screen (website) or shown (app), once per listing page.
+        <b style={{ color: T.textPrimary }}>How this is counted.</b> A view = the advertiser card at least half on screen (website) or shown (app), once per listing page.
         Every WhatsApp / website tap is counted on our server before the person is sent on, so ad blockers don&apos;t hide it; website visits also carry
         UTM tags (<span className="font-mono">utm_source=casa-libre</span>, <span className="font-mono">utm_medium=property_ad</span>) for the advertiser&apos;s own analytics.
         Bots and link previews are skipped. Location comes from the IP address. Name / email / phone only when the person was signed in.

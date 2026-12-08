@@ -1,6 +1,6 @@
 'use client';
-// Ads → Advertisers: one card per advertiser we have onboarded (all ads with the same advertiser
-// name), with its logo, ads, and how they did. Click a card for its full page.
+// Advertisers → Clients: one card per advertising client we have onboarded (all placements with the
+// same advertiser name), with its logo, placements, and how they did. Click a card for its full page.
 // Data: GET /api/ads/stats (ad_stats_daily + ad_campaigns).
 import { useState } from 'react';
 import Link from 'next/link';
@@ -41,14 +41,14 @@ export default function AdvertisersPage() {
     <div className="space-y-5">
       <AdsTabs active="advertisers" />
       <PageHeader
-        title="Ads — Advertisers"
-        sub={`Every advertiser on property pages in ${COUNTRY_NAMES[country] || country}. Open one for its full analytics: listings, neighbourhoods, visitors, IPs, accounts and every click.`}
-        action={<div className="flex flex-wrap items-center gap-2"><Toggle value={days} onChange={setDays} options={RANGES} /><Link href="/ads/settings" className={btnPrimary}>+ New ad</Link></div>}
+        title="Advertisers — Clients"
+        sub={`Every advertising client on property pages in ${COUNTRY_NAMES[country] || country}. Open one for its full analytics: listings, neighbourhoods, visitors, IPs, accounts and every click.`}
+        action={<div className="flex flex-wrap items-center gap-2"><Toggle value={days} onChange={setDays} options={RANGES} /><Link href="/ads/settings" className={btnPrimary}>+ New placement</Link></div>}
       />
       {error ? <Banner>Could not load: {error}</Banner> : null}
-      {data?.pending ? <Banner tone="warning"><b>Ads are not set up in {COUNTRY_NAMES[country] || 'this country'} yet.</b> Run migrations 031–033 (buyer portal repo).</Banner> : null}
+      {data?.pending ? <Banner tone="warning"><b>Advertiser placements are not set up in {COUNTRY_NAMES[country] || 'this country'} yet.</b> Run migrations 031–033 (buyer portal repo).</Banner> : null}
       {loading && !data ? <div className="text-[13px]" style={{ color: T.textMuted }}>Loading…</div> : null}
-      {data && !data.pending && !rows.length ? <div className="rounded-[14px] p-8 text-center text-[13px]" style={{ ...CARD, color: T.textMuted }}>No advertisers yet — create an ad in Settings.</div> : null}
+      {data && !data.pending && !rows.length ? <div className="rounded-[14px] p-8 text-center text-[13px]" style={{ ...CARD, color: T.textMuted }}>No clients yet — create a placement in Placements.</div> : null}
 
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {rows.map((g) => (
@@ -57,7 +57,7 @@ export default function AdvertisersPage() {
               <Logo src={absLogo(country, g.logo)} />
               <div className="min-w-0 flex-1">
                 <div className="text-[16px] font-bold truncate" style={{ color: T.textPrimary }}>{g.name}</div>
-                <div className="text-[12px]" style={{ color: T.textSecondary }}>{g.ads.length} ad{g.ads.length === 1 ? '' : 's'}{g.lastDay ? ` · last view ${g.lastDay}` : ''}</div>
+                <div className="text-[12px]" style={{ color: T.textSecondary }}>{g.ads.length} placement{g.ads.length === 1 ? '' : 's'}{g.lastDay ? ` · last view ${g.lastDay}` : ''}</div>
               </div>
               {g.live ? <Pill tone="success">{g.live} live</Pill> : g.cancelled === g.ads.length ? <Pill tone="danger">Cancelled</Pill> : <Pill tone="neutral">Not showing</Pill>}
             </div>

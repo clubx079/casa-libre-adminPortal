@@ -22,8 +22,8 @@ export const toForm = (ad) => ({
   target_areas: ad.target_areas || [], days_of_week: ad.days_of_week || [], placements: ad.placements || [],
 });
 const ERR = {
-  name: 'Give the ad an internal name.', advertiser: 'Who is the advertiser?', title: 'The ad needs a title.',
-  link_url: 'Add a website (https://…) and/or a WhatsApp number — the ad needs at least one button.', whatsapp_url: 'WhatsApp: the number (0972 993 999) or a https://wa.me/… link.', image_url: 'Image: /path or https:// address.', logo_url: 'Logo: /path or https:// address.',
+  name: 'Give the placement an internal name.', advertiser: 'Who is the advertiser?', title: 'The card needs a title.',
+  link_url: 'Add a website (https://…) and/or a WhatsApp number — the card needs at least one button.', whatsapp_url: 'WhatsApp: the number (0972 993 999) or a https://wa.me/… link.', image_url: 'Image: /path or https:// address.', logo_url: 'Logo: /path or https:// address.',
   placements: 'Pick at least one place on the page.', target_areas: 'Add at least one neighbourhood (or choose All listings).',
   days_of_week: 'Pick at least one day.', hours: 'Pick a start and an end hour (different).', dates: 'Check the dates (the end can’t be before the start).',
 };
@@ -61,10 +61,10 @@ export function Editor({ form, setForm, errors, areas, country, busy, isNew, onS
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <h2 className="text-[17px] font-bold" style={{ color: T.textPrimary }}>{title || (isNew ? 'New ad' : `Edit: ${form.name || 'ad'}`)}</h2>
+        <h2 className="text-[17px] font-bold" style={{ color: T.textPrimary }}>{title || (isNew ? 'New placement' : `Edit: ${form.name || 'placement'}`)}</h2>
         <div className="flex gap-2">
           <button type="button" className={btnSecondary} style={{ borderColor: T.borderLight }} onClick={onCancel} disabled={busy}>{cancelLabel}</button>
-          <button type="button" className={btnPrimary} onClick={onSave} disabled={busy}>{busy ? 'Saving…' : isNew ? 'Create ad' : 'Save'}</button>
+          <button type="button" className={btnPrimary} onClick={onSave} disabled={busy}>{busy ? 'Saving…' : isNew ? 'Create placement' : 'Save'}</button>
         </div>
       </div>
 
@@ -80,12 +80,12 @@ export function Editor({ form, setForm, errors, areas, country, busy, isNew, onS
               <Choice name="status" value="paused" current={form.status} onChange={set('status')}>Paused</Choice>
               <label className="flex items-center gap-2 text-[13px]" style={{ color: T.textBody }}>
                 Priority <input type="number" min={-100} max={100} className="w-[80px] px-2 py-1.5 rounded-[8px] border border-ink/20 text-[13px]" value={form.priority} onChange={set('priority')} />
-                <span className="text-[11.5px]" style={{ color: T.textSecondary }}>higher wins when several ads fit a listing</span>
+                <span className="text-[11.5px]" style={{ color: T.textSecondary }}>higher wins when several placements fit a listing</span>
               </label>
             </div>
           </Box>
 
-          <Box title="2. The ad" sub="Looks like the partner card on /casa-limpia: logo, name, a short line, text, then a green WhatsApp button and a website button. People go straight to the advertiser. Spanish shows on the Spanish and Portuguese site; English on the English one (falls back to Spanish).">
+          <Box title="2. The card" sub="Looks like the partner card on /casa-limpia: logo, name, a short line, text, then a green WhatsApp button and a website button. People go straight to the advertiser. Spanish shows on the Spanish and Portuguese site; English on the English one (falls back to Spanish).">
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Name shown"><input className={inputCls} style={errStyle(bad('title'))} value={form.title} onChange={set('title')} maxLength={90} placeholder="CasaLimpia" /><Err k="title" errors={errors} /></Field>
               <Field label="Short line under the name"><input className={inputCls} value={form.label} onChange={set('label')} maxLength={60} placeholder="Limpieza" /></Field>
@@ -216,13 +216,13 @@ function Reach({ form, areas }) {
       </div>
       <div className="flex-1 min-w-[180px] text-[12.5px]" style={{ color: T.textBody }}>
         {form.target_mode === 'areas'
-          ? (none ? <b>No active listings in these areas right now — the ad would show nowhere.</b>
-            : <>This ad will show on <b>{r.listings.toLocaleString('en-US')}</b> of {r.total.toLocaleString('en-US')} active listings ({share}%).</>)
-          : <>This ad will show on <b>all {r.total.toLocaleString('en-US')}</b> active listings.</>}
+          ? (none ? <b>No active listings in these areas right now — the placement would show nowhere.</b>
+            : <>This placement will show on <b>{r.listings.toLocaleString('en-US')}</b> of {r.total.toLocaleString('en-US')} active listings ({share}%).</>)
+          : <>This placement will show on <b>all {r.total.toLocaleString('en-US')}</b> active listings.</>}
         <div className="mt-1.5 h-[6px] rounded-full overflow-hidden" style={{ background: 'rgba(17,17,17,.08)' }}>
           <span className="block h-full rounded-full" style={{ width: `${Math.max(1, share)}%`, background: none ? T.warning : T.success }} />
         </div>
-        <div className="text-[11px] mt-1" style={{ color: T.textSecondary }}>Counted from listings live on the website now (refreshed every 10 min); new listings in these areas get the ad too.</div>
+        <div className="text-[11px] mt-1" style={{ color: T.textSecondary }}>Counted from listings live on the website now (refreshed every 10 min); new listings in these areas get the placement too.</div>
       </div>
     </div>
   );

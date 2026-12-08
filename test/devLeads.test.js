@@ -101,3 +101,22 @@ describe('WhatsApp funnel: tapped → filled the form → opened WhatsApp (Rolan
     expect(v.byProject.find((p) => p.id === 'p2')).toMatchObject({ whatsapp_tap: 1, tapsFilled: 0, tapToForm: 0, callback_tap: 1 });
   });
 });
+
+describe('team traffic (owner 2026-12-08: never show Pakistan)', () => {
+  it('leaves Pakistan leads and clicks out of every count and table', async () => {
+    const { buildLeadsView, notTeam } = await import('../lib/devLeadsCore.js');
+    expect(notTeam({ country: 'PK' })).toBe(false);
+    expect(notTeam({ country: 'pk' })).toBe(false);
+    expect(notTeam({ country: 'PY' })).toBe(true);
+    expect(notTeam({})).toBe(true);
+    const v = buildLeadsView({
+      leads: [{ id: 'L1', project_id: 'p1', created_at: '2026-12-08T10:00:00Z', country: 'PK' }],
+      clicks: [{ id: 'C1', project_id: 'p1', kind: 'whatsapp', created_at: '2026-12-08T10:00:00Z', country: 'PK' },
+               { id: 'C2', project_id: 'p1', kind: 'website', created_at: '2026-12-08T10:01:00Z', country: 'PY' }],
+      projects: [{ id: 'p1', name: 'A', city: 'Asunción' }], now: Date.parse('2026-12-08T12:00:00Z'),
+    });
+    expect(JSON.stringify(v)).not.toContain('C1');
+    expect(JSON.stringify(v)).not.toContain('L1');
+    expect(JSON.stringify(v)).toContain('C2');
+  });
+});

@@ -7,6 +7,7 @@ import { getSession } from '@/lib/auth';
 import { dbFor } from '@/lib/db';
 import { activeCountry } from '@/lib/adminCountry';
 import { groupAgencies, matchCasaLibre } from '@/lib/agencySites';
+import { isBusinessLead } from '@/lib/businessLeads';
 // Website check results — bundled into the build: by website host, and by "key:<country>:<agency key>" for
 // agencies without their own site (network office pages). Nov 25 site checker + Dec 1 agency re-check.
 import SITE_CHECKS from '@/data/agencySiteChecks.json';
@@ -34,7 +35,8 @@ export async function GET() {
   const { select } = dbFor(country);
   let rows;
   try {
-    rows = await selectAll(select, 'potential_leads', 'select=id,name,legal_name,category,phone,whatsapp,email,location,source,source_url&order=name.asc');
+    rows = (await selectAll(select, 'potential_leads', 'select=id,name,legal_name,category,phone,whatsapp,email,location,source,source_url&order=name.asc'))
+      .filter((r) => !isBusinessLead(r));   // Businesses tab rows are not agencies
   } catch (e) {
     return NextResponse.json({ agencies: [], pending: true, detail: String(e.message || e), country });
   }

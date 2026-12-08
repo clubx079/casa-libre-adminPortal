@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Target, ExternalLink, Search, Download } from 'lucide-react';
 import AgencySites from '@/components/leads/AgencySites';
+import BusinessLeads from '@/components/leads/BusinessLeads';
+import { isBusinessLead } from '@/lib/businessLeads';
 import { CATEGORY_LABEL, CATEGORY_TABS, SOURCES, waDigits, filterLeads, hasContact, leadsCsv } from '@/lib/potentialLeads';
 
 const T = {
@@ -15,7 +17,10 @@ const CARD = { border: `1px solid ${T.borderLight}`, borderRadius: '14px' };
 const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u; } };
 
 export default function LeadsPage() {
-  const [rows, setRows] = useState([]);
+  const [allRows, setRows] = useState([]);
+  // home-service businesses have their own tab (Businesses); everything else on this page = agents / agencies / developers
+  const rows = useMemo(() => allRows.filter((r) => !isBusinessLead(r)), [allRows]);
+  const businesses = useMemo(() => allRows.filter(isBusinessLead), [allRows]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [pending, setPending] = useState(false);
@@ -67,7 +72,7 @@ export default function LeadsPage() {
             Potential clients we found ourselves — agents, agencies and developers to contact.
           </p>
         </div>
-        {rows.length > 0 && (
+        {rows.length > 0 && cat !== 'business' && (
           <div className="flex items-center gap-4 text-[12px]" style={{ color: T.textSecondary }}>
             <span><b style={{ color: T.textPrimary }}>{rows.length}</b> leads</span>
             <span><b style={{ color: T.textPrimary }}>{withContact}</b> with contact</span>
@@ -84,18 +89,18 @@ export default function LeadsPage() {
 
       {/* type tabs */}
       <div className="flex items-center gap-6 border-b" style={{ borderColor: T.borderLight }} data-testid="lead-type-tabs">
-        {[['all', 'All types'], ...CATEGORY_TABS.filter(([k]) => k !== 'other' || catCounts.other)].map(([k, label]) => {
+        {[['all', 'All types'], ...CATEGORY_TABS.filter(([k]) => k !== 'other' || catCounts.other), ['business', 'Businesses']].map(([k, label]) => {
           const on = cat === k;
           return (
             <button key={k} onClick={() => setCat(k)} className="pb-2.5 -mb-px text-[14px] font-semibold border-b-2 transition-colors"
               style={on ? { borderColor: T.textPrimary, color: T.textPrimary } : { borderColor: 'transparent', color: T.textSecondary }}>
-              {label} <span className="ml-1 text-[11px] font-mono" style={{ color: T.textMuted }}>{k === 'all' ? rows.length : (k === 'agency' || k === 'developer') && agencyData ? agencyData.agencies.filter((x) => x.type === k).length : (catCounts[k] || 0)}</span>
+              {label} <span className="ml-1 text-[11px] font-mono" style={{ color: T.textMuted }}>{k === 'all' ? rows.length : k === 'business' ? businesses.length : (k === 'agency' || k === 'developer') && agencyData ? agencyData.agencies.filter((x) => x.type === k).length : (catCounts[k] || 0)}</span>
             </button>
           );
         })}
       </div>
 
-      {cat === 'agency' || cat === 'developer' ? <AgencySites type={cat} data={agencyData} error={agencyError} rows={rows} /> : (<>
+      {cat === 'business' ? <BusinessLeads rows={businesses} country={country} loading={loading} /> : cat === 'agency' || cat === 'developer' ? <AgencySites type={cat} data={agencyData} error={agencyError} rows={rows} /> : (<>
       {/* search + contact filter */}
       <div className="flex flex-col sm:flex-row gap-2">
         <label className="flex-1 flex items-center gap-2 px-3 py-2 bg-white rounded-full" style={{ border: `1px solid ${T.borderLight}` }}>

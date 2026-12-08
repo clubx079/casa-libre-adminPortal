@@ -89,3 +89,20 @@ describe('info@ replies: only the new words are sorted', () => {
     expect(stripQuoted('Solo texto')).toBe('Solo texto');
   });
 });
+
+describe('our own developer notices are always Important (owner 2026-12-08)', () => {
+  it('sales-form leads and approval notices from our sites skip the AI', async () => {
+    const { fixedTriage } = await import('../lib/emailTriageCore.js');
+    const own = (from, subject) => fixedTriage({ from, subject });
+    expect(own('Casa-Libre <no-reply@casa-libre.com.py>', 'Developer sales lead: Realpy - Ana (Destacado)')?.category).toBe('important');
+    expect(own('Casa-Libre <no-reply@uy.casa-libre.com>', 'Approval needed: new developer Acme')?.category).toBe('important');
+    expect(own('no-reply@casa-libre.com.bo', 'New project to approve: Torre (Acme)')?.category).toBe('important');
+    expect(own('Casa-Libre <no-reply@sv.casa-libre.com>', 'Project re-sent for review: Torre (Acme)')?.category).toBe('important');
+    expect(own('Casa-Libre <no-reply@casa-libre.com.ve>', 'Upgrade by bank transfer: Acme to Destacado')?.category).toBe('important');
+    expect(own('Casa-Libre <no-reply@casa-libre.com.py>', '[TEST → info@casa-libre.com] Approval needed: Acme sent the changes')?.category).toBe('important');
+    // anyone else, or our other emails: the AI decides as before
+    expect(own('Spammer <no-reply@casa-libre.com.py.evil.com>', 'Approval needed: x')).toBe(null);
+    expect(own('Someone <ana@gmail.com>', 'Developer sales lead: fake')).toBe(null);
+    expect(own('Casa-Libre <no-reply@casa-libre.com.py>', 'Tu publicación está activa')).toBe(null);
+  });
+});

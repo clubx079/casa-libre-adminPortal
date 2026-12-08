@@ -4,7 +4,7 @@ import { describe, it, expect } from 'vitest';
 import {
   deletePlan, cancelGate, deletePatch, cancelSubPatch, validateNotifyEmails, MAX_NOTIFY_EMAILS,
   upgradeEffects, scaleQuote, nextBankInvoice, unitStatusGroups, decisionMessage, planChangeMessage,
-  bankInvoiceDetail, invoiceReasonLabel, pausedLabel, DEV_ACTIONS, PROJECT_ACTIONS, DEV_STATUS,
+  bankInvoiceDetail, invoiceReasonLabel, pausedLabel, pausedTone, isDevDeletedProject, DEV_ACTIONS, PROJECT_ACTIONS, DEV_STATUS,
 } from '../lib/devpackAdmin.js';
 import { quote } from '../lib/devPricing.js';
 import { DEFAULT_PLANS, DEFAULT_PREPAY, DEFAULT_FOUNDING, normalizeConfig } from '../lib/devpackCore.js';
@@ -192,6 +192,11 @@ describe('paused projects + invoice labels', () => {
   it('paused labels', () => {
     expect(pausedLabel({ paused_at: '2026-12-01', paused_reason: 'plan_limit' })).toBe('Paused (plan limit)');
     expect(pausedLabel({ paused_at: '2026-12-01', paused_reason: 'account_deleted' })).toBe('Paused (account deleted)');
+    // deleted by the developer from My projects (website projectTrash.js, owner 2026-12-08)
+    expect(pausedLabel({ paused_at: '2026-12-08', paused_reason: 'deleted' })).toBe('Deleted by developer');
+    expect(pausedTone({ paused_at: '2026-12-08', paused_reason: 'deleted' })).toBe('danger');
+    expect(pausedTone({ paused_at: '2026-12-01', paused_reason: 'plan_limit' })).toBe('warning');
+    expect(isDevDeletedProject({ paused_at: null, paused_reason: 'deleted' })).toBe(false);
     expect(pausedLabel({ paused_at: '2026-12-01' })).toBe('Paused');
     expect(pausedLabel({ paused_at: null })).toBeNull();
   });

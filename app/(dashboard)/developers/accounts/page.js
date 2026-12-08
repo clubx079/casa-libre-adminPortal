@@ -10,7 +10,7 @@ import { Search, Building2 } from 'lucide-react';
 import { T, CARD, PageHeader, Pill, fmtDate, inputCls, btnPrimary, btnSecondary, Banner } from '@/components/automations/ui';
 import { useDialog } from '@/components/Dialog';
 import { unitCap } from '@/lib/devpackCore';
-import { COUNTRY_NAMES, DEV_STATUS, PROJECT_STATUS, SUB_STATUS, INVOICE_STATUS, STAGE_LABEL, fmtUsd, pausedLabel, invoiceReasonLabel } from '@/lib/devpackAdmin';
+import { COUNTRY_NAMES, DEV_STATUS, PROJECT_STATUS, SUB_STATUS, INVOICE_STATUS, STAGE_LABEL, fmtUsd, pausedLabel, pausedTone, isDevDeletedProject, invoiceReasonLabel } from '@/lib/devpackAdmin';
 import {
   CountryTag, useToast, Toast, Drawer, TableBox, Field, InfoList, Section, Stat, useDevData, devCall, PendingSetup, ResultPanel,
   Pending039, deletePrompt, emailLine, errorText,
@@ -155,7 +155,7 @@ export default function DeveloperAccountsPage() {
               <td className="px-4 py-3 text-[12.5px]" style={{ color: T.textBody }}>{s ? (s.payment_method === 'bank' ? 'Bank transfer' : 'Card') : '—'}</td>
               <td className="px-4 py-3 text-[12px] whitespace-nowrap" style={{ color: T.textBody }}>{s?.current_period_start ? `${fmtDate(s.current_period_start)} → ${fmtDate(s.current_period_end)}` : '—'}</td>
               <td className="px-4 py-3 text-[12.5px] whitespace-nowrap" style={{ color: T.textBody }}>{fmtDate(s?.commitment_end)}</td>
-              <td className="px-4 py-3 text-[12.5px] tabular-nums" style={{ color: T.textBody }}>{d.projects.length}<span className="block text-[11px]" style={{ color: T.textMuted }}>{d.projects.filter((p) => p.status === 'approved' && !p.paused_at).length} live</span>{d.projects.some((p) => p.paused_at) ? <span className="block text-[11px]" style={{ color: T.warning }}>{d.projects.filter((p) => p.paused_at).length} paused</span> : null}</td>
+              <td className="px-4 py-3 text-[12.5px] tabular-nums" style={{ color: T.textBody }}>{d.projects.length}<span className="block text-[11px]" style={{ color: T.textMuted }}>{d.projects.filter((p) => p.status === 'approved' && !p.paused_at).length} live</span>{d.projects.some((p) => p.paused_at && !isDevDeletedProject(p)) ? <span className="block text-[11px]" style={{ color: T.warning }}>{d.projects.filter((p) => p.paused_at && !isDevDeletedProject(p)).length} paused</span> : null}{d.projects.some(isDevDeletedProject) ? <span className="block text-[11px]" style={{ color: T.danger }}>{d.projects.filter(isDevDeletedProject).length} deleted by developer</span> : null}</td>
               <td className="px-4 py-3 text-[12.5px] tabular-nums" style={{ color: T.textBody }}>{d.enquiries.last30} / {d.enquiries.total}</td>
               <td className="px-4 py-3">{d.founding ? <Pill tone="ink">Founding</Pill> : <span style={{ color: T.textMuted }}>—</span>}</td>
             </tr>
@@ -284,7 +284,7 @@ export default function DeveloperAccountsPage() {
                           <td className="px-3 py-2">{p.name}<span className="block text-[11px]" style={{ color: T.textMuted }}>{p.city}{p.zone ? ` · ${p.zone}` : ''}</span></td>
                           <td className="px-3 py-2 whitespace-nowrap">{STAGE_LABEL[p.stage] || p.stage}</td>
                           <td className="px-3 py-2 tabular-nums" style={{ color: plan && p.units.total > unitCap(plan) ? T.danger : undefined }}>{p.units.available} / {p.units.total}<span className="block text-[11px]" style={{ color: T.textMuted }}>{p.units.active} listed</span></td>
-                          <td className="px-3 py-2"><span className="inline-flex flex-wrap gap-1"><StatusPill map={PROJECT_STATUS} s={p.status} />{p.paused_at ? <span title={`Off the site since ${fmtDate(p.paused_at, true)}`}><Pill tone="warning">{pausedLabel(p)}</Pill></span> : null}</span></td>
+                          <td className="px-3 py-2"><span className="inline-flex flex-wrap gap-1"><StatusPill map={PROJECT_STATUS} s={p.status} />{p.paused_at ? <span title={`Off the site since ${fmtDate(p.paused_at, true)}`}><Pill tone={pausedTone(p)}>{pausedLabel(p)}</Pill></span> : null}</span></td>
                           <td className="px-3 py-2 tabular-nums">{p.enquiries.last30}</td>
                           <td className="px-3 py-2 tabular-nums">{p.enquiries.total}</td>
                         </tr>

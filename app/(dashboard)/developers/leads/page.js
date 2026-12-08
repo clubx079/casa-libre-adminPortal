@@ -66,7 +66,9 @@ export default function DevelopmentLeadsPage() {
   const [project, setProject] = useState('');
   const [openLead, setOpenLead] = useState(null);
   const [openClick, setOpenClick] = useState(null);
-  const [showTeam, setShowTeam] = useState(false);   // our own tests from Pakistan: hidden unless asked
+  // our own tests from Pakistan: LISTED by default, marked "Team test", never counted (owner 2026-12-08:
+  // "I contacted the project from the app … it did not land in the admin portal")
+  const [showTeam, setShowTeam] = useState(true);
 
   const country = data?.country;
   const needle = q.trim().toLowerCase();
@@ -123,7 +125,7 @@ export default function DevelopmentLeadsPage() {
       {error ? <Banner>Could not load: {error}</Banner> : null}
 
       <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
-        <Stat label="Leads" value={t.leads ?? '—'} hint={`${t.leads7 ?? 0} in the last 7 days · ${t.callbacks ?? 0} asked to be called${t.teamTests ? ` · ${t.teamTests} team test${t.teamTests === 1 ? '' : 's'} hidden` : ''}`} />
+        <Stat label="Leads" value={t.leads ?? '—'} hint={`${t.leads7 ?? 0} in the last 7 days · ${t.callbacks ?? 0} asked to be called${t.teamTests ? ` · ${t.teamTests} team test${t.teamTests === 1 ? '' : 's'} not counted` : ''}`} />
         <Stat label="Went on to WhatsApp" value={t.leads ? `${Math.round((100 * (t.waOpened || 0)) / t.leads)}%` : '—'} hint={`${t.waOpened ?? 0} of ${t.leads ?? 0} leads opened WhatsApp`} />
         <Stat label="WhatsApp opens" value={t.whatsapp ?? '—'} hint="all project WhatsApp buttons" />
         <Stat label="Developer site visits" value={(t.website ?? 0) + (t.social ?? 0)} hint={`${t.website ?? 0} website · ${t.social ?? 0} Instagram / Facebook · ${t.brochure ?? 0} brochure · ${t.share ?? 0} from shared links`} />

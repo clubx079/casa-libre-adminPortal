@@ -1,8 +1,8 @@
 'use client';
 // Advertisers → Report automation (/ads/reports, active country). Per advertising client: an on/off
-// switch, recipients, PDF / CSV, which numbers to include, the schedule (days after launch: 7, 14,
+// switch, Test / Live mode (test: only to its test addresses, the default), recipients, PDF / CSV, which numbers to include, the schedule (days after launch: 7, 14,
 // 30, then every N days with "Keep in loop"), the email (Spanish default, placeholders), "Send test
-// now" (only ever to the test address) and Download. The daily cron (/api/cron/issues) sends each
+// now" (only ever to the test addresses) and Download. The daily cron (/api/cron/issues) sends each
 // finished period once. Totals only — never visitor IPs, emails, phones or names.
 // Data: /api/ads/reports (lib/advertiserReports.js; rules in lib/advertiserReportsCore.js).
 import { useEffect, useMemo, useState } from 'react';
@@ -11,7 +11,7 @@ import { useAdsData, adsCall, useToast, Toast, Field, TableBox, Logo, absLogo } 
 import { AdsTabs } from '@/components/ads/tabs';
 import { COUNTRY_NAMES } from '@/lib/adsAdmin';
 import {
-  SECTIONS, PLACEHOLDERS, DEFAULT_SUBJECT, DEFAULT_BODY, DEFAULT_SUBJECT_EN, DEFAULT_BODY_EN, DEFAULT_MILESTONES,
+  SECTIONS, PLACEHOLDERS, TEST_ADDRESS, parseEmails, DEFAULT_SUBJECT, DEFAULT_BODY, DEFAULT_SUBJECT_EN, DEFAULT_BODY_EN, DEFAULT_MILESTONES,
   normalizeSettings, normalizeMilestones, scheduleView, periodLabel, fmtDay,
 } from '@/lib/advertiserReportsCore';
 
@@ -19,15 +19,16 @@ const td = 'px-4 py-2.5 text-[13px] align-top';
 const STATE = {
   sent: ['success', 'Sent'], sent_test: ['info', 'Sent to test address'], sending: ['warning', 'Sending'], due: ['warning', 'Goes out on the next daily run'],
   upcoming: ['neutral', 'Upcoming'], off: ['neutral', 'Switched off'], before_on: ['neutral', 'Ended before switch-on (not sent)'], after_end: ['neutral', 'After the client ended (not sent)'],
+  before_live: ['neutral', 'Ended before going live (not sent to the client)'],
 };
 const FORMAT_OPTIONS = [['pdf', 'PDF'], ['csv', 'CSV (Excel)'], ['both', 'PDF + CSV']];
 const fmtWhen = (iso) => { try { return new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }); } catch { return iso || '—'; } };
 const en = (d) => fmtDay(d, 'en');
 
 // The form → what the API stores (the same shape normalizeSettings reads).
-const toForm = (s) => ({ ...s, recipients: (s.recipients || []).join(', '), milestones: [...(s.milestones || DEFAULT_MILESTONES)], launchMode: s.launchOn ? 'custom' : 'auto', launchOn: s.launchOn || '' });
+const toForm = (s) => ({ ...s, mode: s.mode === 'live' ? 'live' : 'test', recipients: (s.recipients || []).join(', '), testRecipients: (s.testRecipients || []).join(', '), milestones: [...(s.milestones || DEFAULT_MILESTONES)], launchMode: s.launchOn ? 'custom' : 'auto', launchOn: s.launchOn || '' });
 const fromForm = (f) => ({
-  enabled: !!f.enabled, recipients: f.recipients, format: f.format, sections: f.sections, milestones: f.milestones, loop: !!f.loop,
+  enabled: !!f.enabled, mode: f.mode === 'live' ? 'live' : 'test', recipients: f.recipients, testRecipients: f.testRecipients, format: f.format, sections: f.sections, milestones: f.milestones, loop: !!f.loop,
   loopEvery: Number(f.loopEvery), lang: f.lang, launchOn: f.launchMode === 'custom' ? f.launchOn : null, subject: f.subject, body: f.body,
 });
 
@@ -66,14 +67,25 @@ function AdvertiserCard({ a, page, country, onSaved, show }) {
 
   // schedule preview from the form as it is now (saved `sent` marks kept)
   const preview = useMemo(() => {
-    const s = normalizeSettings({ ...fromForm(form), sent: a.settings.sent, enabledOn: a.settings.enabledOn || (form.enabled ? page.today : null) });
-    return a.autoLaunch || s.launchOn ? scheduleView(s, { launch: a.autoLaunch, endOn: a.endOn, today: page.today, redirectActive: !!page.redirectTo }) : [];
-  }, [form, a, page.today, page.redirectTo]);
+    const s = normalizeSettings({
+      ...fromForm(form), sent: a.settings.sent, enabledOn: a.settings.enabledOn || (form.enabled ? page.today : null),
+      liveOn: form.mode === 'live' ? (a.settings.liveOn || page.today) : null,
+    });
+    return a.autoLaunch || s.launchOn ? scheduleView(s, { launch: a.autoLaunch, endOn: a.endOn, today: page.today }) : [];
+  }, [form, a, page.today]);
+  const live = form.mode === 'live';
+  const testTo = parseEmails(form.testRecipients).length ? parseEmails(form.testRecipients) : [TEST_ADDRESS];
+  const clientTo = parseEmails(form.recipients);
   const finished = preview.filter((w) => w.endsOn <= page.today);
   const launch = form.launchMode === 'custom' && form.launchOn ? form.launchOn : a.autoLaunch;
   const history = (page.history || []).filter((h) => h.slug === a.slug).slice(0, 8);
 
   const save = async (patch = {}) => {
+    if (live && a.settings.mode !== 'live') {
+      if (!clientTo.length) { show('Add the client\'s email address before switching to Live.', 'error'); return; }
+      const ok = window.confirm(`Go live for ${a.name}?\n\nFrom now on the automatic reports are emailed to: ${clientTo.join(', ')}\n\nPeriods that ended before today are not sent (use Download for those).`);
+      if (!ok) return;
+    }
     setBusy('save');
     try {
       await adsCall('/api/ads/reports', 'PUT', { slug: a.slug, settings: { ...fromForm(form), ...patch } });
@@ -114,15 +126,28 @@ function AdvertiserCard({ a, page, country, onSaved, show }) {
             {a.ads.length} placement{a.ads.length === 1 ? '' : 's'} · launch {launch ? en(launch) : 'unknown'}{form.launchMode === 'custom' ? ' (custom)' : ' (first placement start)'}{a.endOn ? ` · ended ${en(a.endOn)}` : ''}
           </div>
         </div>
+        <Pill tone={live ? 'success' : 'info'}>{live ? 'Live: sends to the client' : 'Test mode'}</Pill>
         <Switch on={!!form.enabled} onChange={(v) => set('enabled')(v)} label={form.enabled ? 'Automatic reports ON' : 'Automatic reports OFF'} />
       </div>
-      {form.enabled && !(form.recipients || '').trim() ? <Banner tone="warning">Add at least one recipient — nothing is sent without one.</Banner> : null}
+      {form.enabled && live && !clientTo.length ? <Banner tone="warning">Live mode needs at least one client address — nothing is sent without one.</Banner> : null}
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <Box title="Recipients" sub="The client's email addresses, comma-separated.">
-          <input className={inputCls} value={form.recipients} onChange={set('recipients')} placeholder="info@client.com, owner@client.com" />
+        <Box title="Who gets the reports" sub="Sent from info@casa-libre.com as “Casa-Libre”. Each client has its own addresses and mode.">
+          <Field label="Client addresses (comma-separated)">
+            <input className={inputCls} value={form.recipients} onChange={set('recipients')} placeholder="info@client.com, owner@client.com" />
+          </Field>
+          <Field label="Test addresses (comma-separated)">
+            <input className={inputCls} value={form.testRecipients} onChange={set('testRecipients')} placeholder={TEST_ADDRESS} />
+          </Field>
+          <div className="flex flex-wrap gap-4 text-[13px]">
+            <label className="inline-flex items-center gap-1.5 cursor-pointer"><input type="radio" name={`mode-${a.slug}`} checked={!live} onChange={() => set('mode')('test')} /><b>Test</b> — only to the test addresses, “[TEST]” in the subject</label>
+            <label className="inline-flex items-center gap-1.5 cursor-pointer"><input type="radio" name={`mode-${a.slug}`} checked={live} onChange={() => set('mode')('live')} /><b>Live</b> — to the client addresses</label>
+          </div>
           <div className="text-[11.5px]" style={{ color: T.textSecondary }}>
-            Sent from info@casa-libre.com as “Casa-Libre”.{page.redirectTo ? <> Test mode is on: it goes to <b>{page.redirectTo.join(', ')}</b> instead.</> : null}
+            {live
+              ? <>Automatic reports go to <b>{clientTo.join(', ') || 'no client address yet'}</b>{a.settings.liveOn ? ` (live since ${en(a.settings.liveOn)})` : ''}.</>
+              : <>Automatic reports go only to <b>{testTo.join(', ')}</b>. The client gets nothing until you switch to Live.</>}
+            {' '}“Send test now” always goes to the test addresses.
           </div>
         </Box>
 
@@ -226,8 +251,8 @@ function AdvertiserCard({ a, page, country, onSaved, show }) {
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" className={btnPrimary} onClick={() => save()} disabled={!!busy || !dirty}>{busy === 'save' ? 'Saving…' : dirty ? 'Save' : 'Saved'}</button>
         <button type="button" className={btnSecondary} style={{ borderColor: T.borderLight }} onClick={sendTest} disabled={!!busy || !page.bridgeReady || !launch}
-          title={`Builds the latest finished period (or the first one so far) and emails it only to ${(page.testTo || []).join(', ')}`}>
-          {busy === 'test' ? 'Sending…' : `Send test now → ${(page.testTo || []).join(', ')}`}
+          title={`Builds the latest finished period (or the first one so far) and emails it only to ${testTo.join(', ')}`}>
+          {busy === 'test' ? 'Sending…' : `Send test now → ${testTo.join(', ')}`}
         </button>
         <span className="mx-1 h-5 w-px" style={{ background: T.borderLight }} />
         <select className="px-2 py-1.5 rounded-[8px] border border-ink/20 text-[12.5px] bg-white" value={win} onChange={(e) => setWin(e.target.value)} aria-label="Period to download">
@@ -275,10 +300,8 @@ export default function AdvertiserReportsPage() {
       {error ? <Banner>Could not load: {error}</Banner> : null}
       {data?.pending ? <Banner tone="warning"><b>Advertiser placements are not set up in {COUNTRY_NAMES[country] || 'this country'} yet.</b> Run migrations 031–033 (buyer portal repo).</Banner> : null}
       {data && !data.pending && !data.bridgeReady ? <Banner tone="warning"><b>The info@ Gmail bridge is not connected</b> (GMAIL_BRIDGE_URL / GMAIL_BRIDGE_SECRET), so nothing can be sent. Downloads still work.</Banner> : null}
-      {data?.redirectTo ? (
-        <Banner tone="info"><b>Test mode:</b> every report (automatic and test) goes only to <b>{data.redirectTo.join(', ')}</b> with “[TEST]” in the subject (ADVERTISER_REPORTS_REDIRECT_TO). Remove it to send to the clients.</Banner>
-      ) : data && !data.pending ? (
-        <Banner tone="info">Live mode: switched-on clients get their reports at their own addresses. “Send test now” always goes to <b>{(data.testTo || []).join(', ')}</b>, never to the client.</Banner>
+      {data && !data.pending ? (
+        <Banner tone="info">Every client starts in <b>Test mode</b>: its reports go only to its test addresses with “[TEST]” in the subject. Switch a client to <b>Live</b> when its reports should go to the client. “Send test now” never goes to the client.</Banner>
       ) : null}
       {oldScript ? <Banner tone="warning"><b>Files were not attached.</b> The info@ Gmail script is the old version: paste the updated gmail-bridge.gs into script.google.com and redeploy it (Deploy → Manage deployments → Edit → New version).</Banner> : null}
       {loading && !data ? <div className="text-[13px]" style={{ color: T.textMuted }}>Loading…</div> : null}
@@ -296,7 +319,7 @@ export default function AdvertiserReportsPage() {
                 <td className={td}>{h.advertiser || h.slug}</td>
                 <td className={`${td} whitespace-nowrap`}>{h.period || '—'}</td>
                 <td className={`${td} whitespace-nowrap`} style={{ color: T.textSecondary }}>{h.from ? `${en(h.from)} – ${en(h.to)}` : '—'}</td>
-                <td className={td}>{(h.recipients || []).join(', ') || '—'}{h.redirected && !h.test ? <span className="block text-[11.5px]" style={{ color: T.textMuted }}>test redirect</span> : null}</td>
+                <td className={td}>{(h.recipients || []).join(', ') || '—'}{h.redirected && !h.test ? <span className="block text-[11.5px]" style={{ color: T.textMuted }}>test mode</span> : null}</td>
                 <td className={td}>{h.test ? 'Test' : 'Automatic'}{h.files?.length ? <span className="block text-[11.5px]" style={{ color: T.textMuted }}>{h.files.join(' + ').toUpperCase()}</span> : null}</td>
                 <td className={td}>
                   {h.ok ? <Pill tone={h.warning ? 'warning' : 'success'}>OK</Pill> : <Pill tone="danger">Error</Pill>}

@@ -1,4 +1,4 @@
-// Advertisers → Report automation: windows, due logic, delivery redirect, placeholders, CSV and PDF
+// Advertisers → Report automation: windows, due logic, per-client Test / Live delivery, placeholders, CSV and PDF
 // (lib/advertiserReportsCore.js, lib/advertiserReportPdf.js).
 import { describe, it, expect } from 'vitest';
 import { PDFDocument } from 'pdf-lib';
@@ -13,7 +13,8 @@ import { summarizeAdvertiser, sourceSplit } from '../lib/adsAdmin';
 import { isStorageRow } from '../lib/openIssuesDays';
 
 const LAUNCH = '2026-11-01';
-const on = (o = {}) => normalizeSettings({ enabled: true, recipients: 'info@casalimpia.com.py', enabledOn: '2026-11-01', ...o });
+// a switched-on client in Live mode since launch (the due-logic tests below)
+const on = (o = {}) => normalizeSettings({ enabled: true, mode: 'live', liveOn: '2026-11-01', recipients: 'info@casalimpia.com.py', enabledOn: '2026-11-01', ...o });
 
 describe('reportWindows', () => {
   it('builds Day 0–7, 7–14, 14–30 from the default milestones', () => {
@@ -44,7 +45,7 @@ describe('reportWindows', () => {
 describe('settings', () => {
   it('defaults to OFF, PDF, every section, 7/14/30 + loop every 30, Spanish copy', () => {
     const s = normalizeSettings({});
-    expect(s).toMatchObject({ enabled: false, recipients: [], format: 'pdf', sections: SECTION_KEYS, milestones: [7, 14, 30], loop: true, loopEvery: 30, lang: 'es', subject: DEFAULT_SUBJECT, body: DEFAULT_BODY });
+    expect(s).toMatchObject({ enabled: false, mode: 'test', testRecipients: [TEST_ADDRESS], liveOn: null, recipients: [], format: 'pdf', sections: SECTION_KEYS, milestones: [7, 14, 30], loop: true, loopEvery: 30, lang: 'es', subject: DEFAULT_SUBJECT, body: DEFAULT_BODY });
   });
   it('cleans recipients, format, sections and the loop number', () => {
     const s = normalizeSettings({ recipients: 'A@x.com, bad, a@x.com; b@y.org', format: 'zip', sections: ['days', 'nope'], loopEvery: 0 });
@@ -53,6 +54,15 @@ describe('settings', () => {
     expect(s.sections).toEqual(['days']);
     expect(s.loopEvery).toBe(30);
     expect(parseEmails(['x@y.com', 'nope'])).toEqual(['x@y.com']);
+  });
+  it('stamps the go-live day once, clears it back in test mode, and ignores a posted liveOn', () => {
+    const a = mergeSettings({ enabled: true }, { mode: 'live', liveOn: '2020-01-01' }, { today: '2026-12-08' });
+    expect(a).toMatchObject({ mode: 'live', liveOn: '2026-12-08' });
+    expect(mergeSettings(a, { recipients: 'x@y.com' }, { today: '2026-12-20' }).liveOn).toBe('2026-12-08');
+    const b = mergeSettings(a, { mode: 'test' }, { today: '2026-12-21' });
+    expect(b).toMatchObject({ mode: 'test', liveOn: null });
+    expect(mergeSettings(b, { mode: 'live' }, { today: '2026-12-22' }).liveOn).toBe('2026-12-22');
+    expect(normalizeSettings({ mode: 'nope', testRecipients: 'bad' })).toMatchObject({ mode: 'test', testRecipients: [TEST_ADDRESS] });
   });
   it('stamps the switch-on day and keeps what was sent', () => {
     const stored = { enabled: false, sent: { '2026-11-01..2026-11-07': '2026-11-08T10:00:00Z' } };
@@ -109,15 +119,31 @@ describe('due windows', () => {
     const s = on({ launchOn: '2026-12-01', enabledOn: '2026-12-01' });
     expect(dueWindows(s, { launch: LAUNCH, today: '2026-12-08' }).map((w) => w.key)).toEqual(['2026-12-01..2026-12-07']);
   });
-  it('a redirect-only send counts while the redirect is on, and is due again after', () => {
-    const s = on({ sent: { '2026-11-01..2026-11-07': 'redirect 2026-11-08T10:00:00Z' } });
+  it('test mode: due periods go to the test addresses; a test send counts as done while in test mode', () => {
+    const t = on({ mode: 'test', recipients: '' });
+    expect(dueWindows(t, { launch: LAUNCH, today: '2026-11-08' }).map((w) => w.fromDay)).toEqual([0]);
+    const s = on({ mode: 'test', sent: { '2026-11-01..2026-11-07': 'redirect 2026-11-08T10:00:00Z' } });
     expect(sentKind('redirect x')).toBe('redirect');
     expect(sentKind('sending x')).toBe('sending');
     expect(sentKind('2026-11-08T10:00:00Z')).toBe('sent');
-    expect(dueWindows(s, { launch: LAUNCH, today: '2026-11-09', redirectActive: true })).toEqual([]);
-    expect(scheduleView(s, { launch: LAUNCH, today: '2026-11-09', redirectActive: true })[0].state).toBe('sent_test');
-    expect(dueWindows(s, { launch: LAUNCH, today: '2026-11-09' }).map((w) => w.fromDay)).toEqual([0]);
+    expect(dueWindows(s, { launch: LAUNCH, today: '2026-11-09' })).toEqual([]);
+    expect(scheduleView(s, { launch: LAUNCH, today: '2026-11-09' })[0].state).toBe('sent_test');
     expect(dueWindows(on({ sent: { '2026-11-01..2026-11-07': 'sending 2026-11-08T10:00:00Z' } }), { launch: LAUNCH, today: '2026-11-09' })).toEqual([]);
+  });
+  it('going live sends only periods that end on or after the go-live day', () => {
+    // in test mode until Nov 20: Day 0-7 + 7-14 went to the test address; Day 14-30 ends Dec 1
+    const sent = { '2026-11-01..2026-11-07': 'redirect 2026-11-08T10:00:00Z', '2026-11-08..2026-11-14': 'redirect 2026-11-15T10:00:00Z' };
+    const s = on({ liveOn: '2026-11-20', sent });
+    const v = scheduleView(s, { launch: LAUNCH, today: '2026-12-01' });
+    expect(v.map((w) => w.state)).toEqual(['sent_test', 'sent_test', 'due', 'upcoming']);
+    expect(dueWindows(s, { launch: LAUNCH, today: '2026-12-01' }).map((w) => w.fromDay)).toEqual([14]);
+    // a test-mode period that was never sent and ended before going live: not sent to the client
+    const s2 = on({ liveOn: '2026-11-20', sent: { '2026-11-01..2026-11-07': 'redirect 2026-11-08T10:00:00Z' } });
+    expect(scheduleView(s2, { launch: LAUNCH, today: '2026-11-20' }).map((w) => w.state)).toEqual(['sent_test', 'before_live', 'upcoming']);
+    expect(dueWindows(s2, { launch: LAUNCH, today: '2026-11-20' })).toEqual([]);
+    // the period that ends ON the go-live day is sent, even if it went to the test address that morning
+    const s3 = on({ liveOn: '2026-11-15', sent: { '2026-11-08..2026-11-14': 'redirect 2026-11-15T08:00:00Z' } });
+    expect(dueWindows(s3, { launch: LAUNCH, today: '2026-11-15' }).map((w) => w.fromDay)).toEqual([7]);
   });
   it('latest window: the last finished one, else the first one so far', () => {
     expect(latestWindow(on(), { launch: LAUNCH, today: '2026-11-20' })).toMatchObject({ fromDay: 7, toDay: 14 });
@@ -139,16 +165,18 @@ describe('due windows', () => {
 });
 
 describe('delivery', () => {
-  it('goes to the advertiser normally', () => {
-    expect(deliveryFor(['info@casalimpia.com.py'])).toEqual({ to: ['info@casalimpia.com.py'], redirected: false, prefix: '' });
+  const client = 'info@casalimpia.com.py';
+  it('a new client is in test mode: only the test address, with [TEST]', () => {
+    expect(deliveryFor({ recipients: client })).toEqual({ to: [TEST_ADDRESS], redirected: true, prefix: '[TEST] ' });
+    expect(deliveryFor({ recipients: client, testRecipients: 'qa@airosofts.com, x' }).to).toEqual(['qa@airosofts.com']);
   });
-  it('goes only to the redirect when it is set, with [TEST]', () => {
-    expect(deliveryFor(['info@casalimpia.com.py'], { redirect: 'omar@airosofts.com' })).toEqual({ to: ['omar@airosofts.com'], redirected: true, prefix: '[TEST] ' });
+  it('live mode goes to the client', () => {
+    expect(deliveryFor({ mode: 'live', recipients: client })).toEqual({ to: [client], redirected: false, prefix: '' });
+    expect(deliveryFor({ mode: 'live', recipients: '' }).to).toEqual([]);
   });
-  it('the test button never reaches the advertiser', () => {
-    expect(deliveryFor(['info@casalimpia.com.py'], { test: true }).to).toEqual([TEST_ADDRESS]);
-    expect(deliveryFor(['info@casalimpia.com.py'], { test: true, redirect: 'qa@airosofts.com' }).to).toEqual(['qa@airosofts.com']);
-    expect(deliveryFor(['info@casalimpia.com.py'], { test: true, redirect: 'not an email' }).to).toEqual([TEST_ADDRESS]);
+  it('the test button never reaches the client, even in live mode', () => {
+    expect(deliveryFor({ mode: 'live', recipients: client }, { test: true }).to).toEqual([TEST_ADDRESS]);
+    expect(deliveryFor({ mode: 'live', recipients: client, testRecipients: 'qa@airosofts.com' }, { test: true }).to).toEqual(['qa@airosofts.com']);
   });
 });
 

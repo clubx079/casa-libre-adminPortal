@@ -30,7 +30,7 @@ export default function CancelAdDialog({ open, ad, reach, busy, onClose, onConfi
 
         <div className="mt-4 rounded-[12px] p-4 text-[12.5px] leading-relaxed space-y-1.5" style={{ background: T.dangerSurface, color: T.textBody }}>
           <div className="font-semibold" style={{ color: T.danger }}>Disclaimer — what happens</div>
-          <div>• The ad is <b>taken down from {where}</b> it is on — website (desktop + phones) and the mobile app — within about a minute.</div>
+          <div>• The placement is <b>taken down from {where}</b> it is on — website (desktop + phones) and the mobile app — within about a minute.</div>
           <div>• People stop seeing its WhatsApp and website buttons; links already opened are not affected.</div>
           <div>• Its views, clicks, visitors and reports are <b>kept</b>; this page stays available.</div>
           <div>• It can be switched back on later (Reactivate) — it is not deleted.</div>
@@ -39,14 +39,14 @@ export default function CancelAdDialog({ open, ad, reach, busy, onClose, onConfi
 
         <label className="mt-4 flex items-start gap-2.5 text-[13px] cursor-pointer" style={{ color: T.textPrimary }}>
           <input type="checkbox" className="mt-0.5" checked={ok} onChange={(e) => setOk(e.target.checked)} disabled={busy} data-testid="cancel-ad-approve" />
-          <span>I&apos;m an admin and I approve cancelling this ad.</span>
+          <span>I&apos;m an admin and I approve cancelling this placement.</span>
         </label>
 
         <div className="mt-6 flex items-center justify-end gap-2">
           <button type="button" onClick={onClose} disabled={busy} className="text-[13px] font-medium px-4 py-2 rounded-full border transition-colors"
-            style={{ borderColor: T.borderLight, background: T.bgWhite, color: T.textBody }}>Keep the ad</button>
+            style={{ borderColor: T.borderLight, background: T.bgWhite, color: T.textBody }}>Keep the placement</button>
           <button type="button" onClick={onConfirm} disabled={!ok || busy} className="text-[13px] font-semibold px-4 py-2 rounded-full transition-colors disabled:opacity-40"
-            style={{ background: T.danger, color: '#FFFFFF' }} data-testid="cancel-ad-confirm">{busy ? 'Cancelling…' : 'Approve & cancel ad'}</button>
+            style={{ background: T.danger, color: '#FFFFFF' }} data-testid="cancel-ad-confirm">{busy ? 'Cancelling…' : 'Approve & cancel placement'}</button>
         </div>
       </div>
     </div>

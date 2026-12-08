@@ -1,9 +1,9 @@
 'use client';
-// Ads → one ad (/ads/<id>). Header: logo, name, advertiser, status, how many listings it reaches,
+// Advertisers → one placement (/ads/<id>). Header: logo, name, advertiser, status, how many listings it reaches,
 // Pause / Activate and "Cancel ad" (approval pop-up → off every listing, reports kept).
 // Tabs: Analytics (components/ads/AdAnalytics.js — views, WhatsApp chats, website visits, when
 // people come, listings / neighbourhoods, visitors, IPs, accounts, every click) · Settings (the
-// same form as Ads → Settings) · Preview (the card in Spanish / English + where it shows +
+// same form as Advertisers → Placements) · Preview (the card in Spanish / English + where it shows +
 // the tracked links).
 // Data: GET /api/ads (the row + the country's listing areas) and /api/ads/<id>/report.
 import { useEffect, useState } from 'react';
@@ -51,7 +51,7 @@ export default function AdPage({ params }) {
     setBusy(true);
     try {
       const res = await adsCall(`/api/ads/${id}`, 'PATCH', form);
-      show(res?.warning === 'wa_needs_032' ? 'Saved, but the WhatsApp button needs migration 032 first.' : 'Ad saved.', res?.warning ? 'error' : 'ok');
+      show(res?.warning === 'wa_needs_032' ? 'Saved, but the WhatsApp button needs migration 032 first.' : 'Placement saved.', res?.warning ? 'error' : 'ok');
       setErrors([]); reload();
     } catch (e) {
       setErrors(e.data?.errors || []);
@@ -60,14 +60,14 @@ export default function AdPage({ params }) {
   };
   const toggle = async () => {
     const next = ad.status === 'active' ? 'paused' : 'active';
-    try { await adsCall(`/api/ads/${id}`, 'PATCH', { status: next }); show(next === 'active' ? 'Ad is on.' : 'Ad paused.'); reload(); } catch (e) { show(`Failed: ${e.message}`, 'error'); }
+    try { await adsCall(`/api/ads/${id}`, 'PATCH', { status: next }); show(next === 'active' ? 'Placement is on.' : 'Placement paused.'); reload(); } catch (e) { show(`Failed: ${e.message}`, 'error'); }
   };
   const cancelAd = async () => {
     setBusy(true);
     try {
       const res = await adsCall(`/api/ads/${id}/cancel`, 'POST');
       setCancelOpen(false);
-      show(res?.warning === 'cancel_needs_033' ? 'Ad taken down (paused + ended today). Run migration 033 for the Cancelled status.' : 'Ad cancelled — taken down from every listing.');
+      show(res?.warning === 'cancel_needs_033' ? 'Placement taken down (paused + ended today). Run migration 033 for the Cancelled status.' : 'Placement cancelled — taken down from every listing.');
       reload();
     } catch (e) { show(`Could not cancel: ${e.message}`, 'error'); } finally { setBusy(false); }
   };
@@ -76,10 +76,10 @@ export default function AdPage({ params }) {
   return (
     <div className="space-y-5">
       <AdsTabs active={null} />
-      <Link href="/ads" className="inline-block text-[12.5px] underline" style={{ color: T.textSecondary }}>← All ads</Link>
+      <Link href="/ads" className="inline-block text-[12.5px] underline" style={{ color: T.textSecondary }}>← All placements</Link>
       {base.error ? <Banner>Could not load: {base.error}</Banner> : null}
-      {base.data?.pending ? <Banner tone="warning"><b>Ads are not set up in {COUNTRY_NAMES[country] || 'this country'} yet.</b> Run migrations 031–033 (buyer portal repo).</Banner> : null}
-      {notFound ? <Banner>This ad is not in {COUNTRY_NAMES[country] || 'this country'} — switch country, or go back to <Link href="/ads" className="underline">all ads</Link>.</Banner> : null}
+      {base.data?.pending ? <Banner tone="warning"><b>Advertiser placements are not set up in {COUNTRY_NAMES[country] || 'this country'} yet.</b> Run migrations 031–033 (buyer portal repo).</Banner> : null}
+      {notFound ? <Banner>This placement is not in {COUNTRY_NAMES[country] || 'this country'} — switch country, or go back to <Link href="/ads" className="underline">all placements</Link>.</Banner> : null}
       {base.loading && !base.data ? <div className="text-[13px]" style={{ color: T.textMuted }}>Loading…</div> : null}
 
       {ad ? (
@@ -99,7 +99,7 @@ export default function AdPage({ params }) {
                 {ad.status !== 'cancelled' ? (
                   <>
                     <button type="button" onClick={toggle} className={btnSecondary} style={{ borderColor: T.borderLight }}>{ad.status === 'active' ? 'Pause' : 'Activate'}</button>
-                    <button type="button" onClick={() => setCancelOpen(true)} className={btnSecondary} style={{ borderColor: T.danger, color: T.danger }} data-testid="cancel-ad">Cancel ad</button>
+                    <button type="button" onClick={() => setCancelOpen(true)} className={btnSecondary} style={{ borderColor: T.danger, color: T.danger }} data-testid="cancel-ad">Cancel placement</button>
                   </>
                 ) : (
                   <button type="button" onClick={toggle} className={btnSecondary} style={{ borderColor: T.borderLight }}>Reactivate</button>

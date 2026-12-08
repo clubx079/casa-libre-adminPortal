@@ -1,5 +1,5 @@
 'use client';
-// Ads → Advertisers → <advertiser>: everything one advertiser's ads did in the active country
+// Advertisers → Clients → <advertiser>: everything one advertiser's ads did in the active country
 // (all its ads together) — components/ads/AdAnalytics.js. Each ad has its own page, /ads/<id>.
 // Data: GET /api/ads/advertisers/<slug> (visitor details need buyer migration 033).
 import { useState } from 'react';
@@ -23,10 +23,10 @@ export default function AdvertiserPage({ params }) {
   return (
     <div className="space-y-5">
       <AdsTabs active="advertisers" />
-      <Link href="/ads/advertisers" className="inline-block text-[12.5px] underline" style={{ color: T.textSecondary }}>← All advertisers</Link>
+      <Link href="/ads/advertisers" className="inline-block text-[12.5px] underline" style={{ color: T.textSecondary }}>← All clients</Link>
       <PageHeader
         title={<span className="inline-flex items-center gap-3"><Logo src={absLogo(country, ads.find((a) => a.logo_url)?.logo_url)} /><span>{data?.advertiser || slug}</span></span>}
-        sub={data?.ads ? `${ads.length} ad${ads.length === 1 ? '' : 's'} · ${live} showing now · ${COUNTRY_NAMES[country] || country}` : 'Advertiser'}
+        sub={data?.ads ? `${ads.length} placement${ads.length === 1 ? '' : 's'} · ${live} showing now · ${COUNTRY_NAMES[country] || country}` : 'Client'}
         action={(
           <div className="flex flex-wrap items-center gap-2">
             <Toggle value={source} onChange={setSource} options={SOURCE_OPTIONS} />
@@ -35,9 +35,9 @@ export default function AdvertiserPage({ params }) {
           </div>
         )}
       />
-      {error === 'not_found' ? <Banner>No advertiser called “{slug}” in this country. Switch country or pick one from <Link href="/ads/advertisers" className="underline">Advertisers</Link>.</Banner> : null}
+      {error === 'not_found' ? <Banner>No client called “{slug}” in this country. Switch country or pick one from <Link href="/ads/advertisers" className="underline">Clients</Link>.</Banner> : null}
       {error && error !== 'not_found' ? <Banner>Could not load: {error}</Banner> : null}
-      {data?.pending ? <Banner tone="warning"><b>Ads are not set up in {COUNTRY_NAMES[country] || 'this country'} yet.</b> Run migrations 031–033 (buyer portal repo).</Banner> : null}
+      {data?.pending ? <Banner tone="warning"><b>Advertiser placements are not set up in {COUNTRY_NAMES[country] || 'this country'} yet.</b> Run migrations 031–033 (buyer portal repo).</Banner> : null}
       {data && !data.pending && data.visitorData === false ? (
         <Banner tone="warning"><b>Visitor details are off.</b> Run <span className="font-mono">migrations/033_ad_visitors.sql</span> (buyer portal repo) on this country&apos;s database to record each visitor&apos;s IP, location, device and account. Counts below still work.</Banner>
       ) : null}

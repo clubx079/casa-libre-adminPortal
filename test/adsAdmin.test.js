@@ -111,7 +111,7 @@ describe('summarizeStats / areaOptions', () => {
     expect(s.totals.ctr).toBeCloseTo(0.08);
     expect(s.ads.map((x) => [x.id, x.views, x.clicks])).toEqual([['a', 20, 2], ['gone', 5, 0], ['b', 0, 0]]);
     expect(s.ads.find((x) => x.id === 'a').lastDay).toBe('2026-12-02');
-    expect(s.ads.find((x) => x.id === 'gone').name).toBe('(deleted ad)');
+    expect(s.ads.find((x) => x.id === 'gone').name).toBe('(deleted placement)');
     expect(s.days.map((d) => [d.day, d.views, d.clicks])).toEqual([['2026-12-01', 10, 0], ['2026-12-02', 15, 2]]);
     expect(s.areas[0]).toMatchObject({ barrio: 'Villa Morra', views: 20, clicks: 2 });
     expect(s.placements.map((p) => p.placement)).toEqual(['mobile', 'sidebar']);

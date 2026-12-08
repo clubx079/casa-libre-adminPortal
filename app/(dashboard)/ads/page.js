@@ -1,5 +1,5 @@
 'use client';
-// Ads → Overview (active country): how all the property-page ads do. Click an ad for its own page
+// Advertisers → Overview (active country): how all our advertising clients' property-page placements do. Click an ad for its own page
 // (/ads/<id>: Analytics / Settings / Preview / Cancel), an advertiser for theirs (/ads/advertisers/<slug>). Views (the card was at least
 // half on screen), clicks, click rate and people reached, per ad / advertiser, per day, per
 // neighbourhood and per place on the page. Data: ad_stats_daily (country DB, migration 031),
@@ -33,8 +33,8 @@ export default function AdsPerformancePage() {
     <div className="space-y-5">
       <AdsTabs active="overview" />
       <PageHeader
-        title="Ads — Overview"
-        sub={`Property-page ads in ${COUNTRY_NAMES[country] || country}: views, clicks and who they reached.`}
+        title="Advertisers — Overview"
+        sub={`Our advertising clients on property pages in ${COUNTRY_NAMES[country] || country}: views, clicks and who they reached.`}
         action={(
           <div className="flex flex-wrap items-center gap-2">
             <div className="flex rounded-full p-[3px]" style={{ border: `1px solid ${T.borderLight}` }}>
@@ -43,14 +43,14 @@ export default function AdsPerformancePage() {
                   style={days === d ? { background: T.primary, color: '#fff' } : { color: T.textSecondary }}>{l}</button>
               ))}
             </div>
-            <Link href="/ads/settings" className={btnPrimary}>+ New ad</Link>
+            <Link href="/ads/settings" className={btnPrimary}>+ New placement</Link>
           </div>
         )}
       />
 
       {error ? <Banner>Could not load: {error}</Banner> : null}
       {data?.pending ? (
-        <Banner tone="warning"><b>Ads are not set up in {COUNTRY_NAMES[country] || 'this country'} yet.</b> Run <span className="font-mono">migrations/031_ads.sql</span> (buyer portal repo) on this country&apos;s database, then reload.</Banner>
+        <Banner tone="warning"><b>Advertiser placements are not set up in {COUNTRY_NAMES[country] || 'this country'} yet.</b> Run <span className="font-mono">migrations/031_ads.sql</span> (buyer portal repo) on this country&apos;s database, then reload.</Banner>
       ) : null}
       {loading && !data ? <div className="text-[13px]" style={{ color: T.textMuted }}>Loading…</div> : null}
 
@@ -62,7 +62,7 @@ export default function AdsPerformancePage() {
             <Stat label="Website visits" value={n(t.siteClicks)} hint={`${n(t.sitePeople)} people · sent with UTM tags`} />
             <Stat label="Click rate" value={pct(t.ctr)} hint={`all clicks (${n(t.clicks)}) ÷ views`} />
             <Stat label="People reached" value={n(t.viewers)} hint="different visitors per day, added up" />
-            <Stat label="Ads showing now" value={`${live} / ${list.length}`} hint={`${data.advertisers.length} advertiser${data.advertisers.length === 1 ? '' : 's'}`} />
+            <Stat label="Placements showing now" value={`${live} / ${list.length}`} hint={`${data.advertisers.length} advertiser${data.advertisers.length === 1 ? '' : 's'}`} />
           </div>
 
           {(() => {
@@ -74,7 +74,7 @@ export default function AdsPerformancePage() {
               <section className="rounded-[14px] bg-white p-4" style={CARD}>
                 <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
                   <h2 className="text-[13.5px] font-semibold" style={{ color: T.textPrimary }}>Website vs mobile app</h2>
-                  <span className="text-[11.5px]" style={{ color: T.textMuted }}>open an ad or advertiser to filter every chart by source</span>
+                  <span className="text-[11.5px]" style={{ color: T.textMuted }}>open a placement or client to filter every chart by source</span>
                 </div>
                 <div className="grid gap-3 md:grid-cols-2">
                   {[['Website', '#2A78D6', web, app], ['Mobile app', '#111111', app, web]].map(([label, color, o, other]) => (
@@ -97,9 +97,9 @@ export default function AdsPerformancePage() {
           })()}
 
           <section className="space-y-2">
-            <h2 className="text-[11px] font-mono uppercase tracking-label" style={{ color: T.textMuted }}>Per ad — click one for its full page</h2>
-            <TableBox head={['Advertiser / ad', 'Now', 'Views', 'WhatsApp chats', 'Website visits', 'All clicks', 'Click rate', 'People (views)', 'Last view', '']} minWidth={980}
-              empty={data.ads.length ? null : 'No ads yet — create one in Settings.'}>
+            <h2 className="text-[11px] font-mono uppercase tracking-label" style={{ color: T.textMuted }}>Per placement — click one for its full page</h2>
+            <TableBox head={['Client / placement', 'Now', 'Views', 'WhatsApp chats', 'Website visits', 'All clicks', 'Click rate', 'People (views)', 'Last view', '']} minWidth={980}
+              empty={data.ads.length ? null : 'No placements yet — create one in Placements.'}>
               {data.ads.map((a) => {
                 const ad = byId.get(a.id);
                 const now = ad ? statusNow(ad, { tz }) : { tone: 'neutral', label: 'Deleted' };

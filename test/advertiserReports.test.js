@@ -5,7 +5,7 @@ import { PDFDocument } from 'pdf-lib';
 import {
   reportWindows, normalizeMilestones, normalizeSettings, mergeSettings, readState, pushHistory, scheduleView, dueWindows,
   latestWindow, findWindow, deliveryFor, fillTemplate, templateVars, buildReport, reportCsv, reportTables, advertiserDates,
-  periodLabel, fmtInt, fmtPct, fmtDay, parseEmails, emailHtml, fileBase, sentKind,
+  periodLabel, fmtInt, fmtPct, fmtDay, parseEmails, emailHtml, fileBase, sentKind, splitPct, topDaypart, daysBetween,
   DEFAULT_SUBJECT, DEFAULT_BODY, DEFAULT_BODY_EN, SECTION_KEYS, TEST_ADDRESS, HISTORY_CAP, REPORTS_ROW,
 } from '../lib/advertiserReportsCore';
 import { reportPdf, pdfSafe } from '../lib/advertiserReportPdf';
@@ -48,10 +48,11 @@ describe('settings', () => {
     expect(s).toMatchObject({ enabled: false, mode: 'test', testRecipients: [TEST_ADDRESS], liveOn: null, recipients: [], format: 'pdf', sections: SECTION_KEYS, milestones: [7, 14, 30], loop: true, loopEvery: 30, lang: 'es', subject: DEFAULT_SUBJECT, body: DEFAULT_BODY });
   });
   it('cleans recipients, format, sections and the loop number', () => {
-    const s = normalizeSettings({ recipients: 'A@x.com, bad, a@x.com; b@y.org', format: 'zip', sections: ['days', 'nope'], loopEvery: 0 });
+    const s = normalizeSettings({ recipients: 'A@x.com, bad, a@x.com; b@y.org', format: 'zip', sections: ['dayparts', 'days', 'nope'], loopEvery: 0 });
     expect(s.recipients).toEqual(['a@x.com', 'b@y.org']);
     expect(s.format).toBe('pdf');
-    expect(s.sections).toEqual(['days']);
+    expect(s.sections).toEqual(['dayparts']);   // only the three dashboard blocks exist
+    expect(SECTION_KEYS).toEqual(['summary', 'sources', 'dayparts']);
     expect(s.loopEvery).toBe(30);
     expect(parseEmails(['x@y.com', 'nope'])).toEqual(['x@y.com']);
   });
@@ -190,25 +191,22 @@ const EVENTS = [
 function sample(lang = 'es') {
   const w = { fromDay: 0, toDay: 7, from: '2026-11-01', to: '2026-11-07', endsOn: '2026-11-08' };
   const summary = summarizeAdvertiser(EVENTS, { ads: [AD], props: [{ id: 'p1', title: 'Depto en Villa Morra', city: 'Asunción', neighborhood: 'Villa Morra' }], users: [{ id: 'u1', full_name: 'Ana Pérez', email: 'ana@example.com', phone: '+595981000000' }], since: w.from, now: Date.parse('2026-11-07T15:00:00Z'), tz: 'America/Asuncion' });
-  return buildReport({ advertiser: 'CasaLimpia', countryName: 'Paraguay', window: w, summary, sources: sourceSplit(EVENTS), lang, generatedAt: '2026-11-08T10:00:00Z' });
+  return buildReport({ advertiser: 'CasaLimpia', countryName: 'Paraguay', site: 'https://casa-libre.com.py', launch: '2026-11-01', window: w, summary, sources: sourceSplit(EVENTS), lang, generatedAt: '2026-11-08T10:00:00Z' });
 }
 
 describe('buildReport', () => {
-  it('has the totals and every table', () => {
+  it('has the dashboard numbers: totals with people, website vs app, part of the day, the period', () => {
     const r = sample();
-    expect(r.totals).toMatchObject({ views: 2, wa: 1, site: 1, clicks: 2, ctr: 1 });
-    expect(r.days.length).toBe(7);
-    expect(r.days.find((d) => d.day === '2026-11-02')).toMatchObject({ views: 2, wa: 1 });
-    expect(r.days.find((d) => d.day === '2026-11-03')).toMatchObject({ site: 1 });   // 23:00Z = 20:00 local
-    expect(r.sources.map((s) => s.key)).toEqual(['web', 'app', 'email']);
-    expect(r.sources[1]).toMatchObject({ views: 1, label: 'App móvil' });
-    expect(r.areas[0]).toMatchObject({ city: 'Asunción', barrio: 'Villa Morra' });
-    expect(r.listings[0].title).toBe('Depto en Villa Morra');
+    expect(r.totals).toMatchObject({ views: 2, people: 2, wa: 1, waPeople: 1, site: 1, sitePeople: 1, clicks: 2, ctr: 1, signedIn: 1 });
+    expect(r.sources.web).toMatchObject({ views: 1, people: 1, wa: 1, site: 1, clicks: 2, signedIn: 1, label: 'Sitio web' });
+    expect(r.sources.app).toMatchObject({ views: 1, people: 1, wa: 0, label: 'App móvil' });
+    expect(splitPct(r, 'views', 'web')).toBe(50);
+    expect(splitPct(r, 'wa', 'app')).toBe(0);
     expect(r.dayparts.map((d) => d.label)).toContain('Mañana');
-  });
-  it('puts unknown devices and Other in one row, last', () => {
-    const r = buildReport({ advertiser: 'X', window: { fromDay: 0, toDay: 7, from: '2026-11-01', to: '2026-11-07' }, summary: { devices: [{ device: null, people: 2, views: 3 }, { device: 'iPhone', people: 1, views: 1 }, { device: 'Other', people: 1, views: 1, wa: 1 }] } });
-    expect(r.devices.map((d) => [d.device, d.people, d.views, d.wa])).toEqual([['iPhone', 1, 1, 0], ['Otro', 3, 4, 1]]);
+    expect(topDaypart(r).key).toBe('afternoon');   // 15:00Z = 12:00 in Asunción
+    expect(r).toMatchObject({ from: '2026-11-01', to: '2026-11-07', days: 7, launch: '2026-11-01', site: 'https://casa-libre.com.py', contact: 'info@casa-libre.com' });
+    expect(r.days).toBe(7);
+    expect(daysBetween('2026-12-03', '2026-12-08')).toBe(6);
   });
   it('never carries IPs, emails, phones, account names or the click log', () => {
     const json = JSON.stringify(sample());
@@ -224,7 +222,7 @@ describe('placeholders + email', () => {
     expect(fillTemplate(DEFAULT_SUBJECT, v)).toBe('Reporte de CasaLimpia en Casa-Libre: Día 0–7 (1 nov 2026 al 7 nov 2026)');
     expect(fillTemplate('{views} vistas, {ctr}, {nope}', v)).toBe('2 vistas, 100%, {nope}');
     const body = fillTemplate(DEFAULT_BODY, v);
-    expect(body).toContain('Clics en WhatsApp: 1');
+    expect(body).toContain('Chats de WhatsApp: 1');
     expect(body).not.toMatch(/\{\w+\}/);
     expect(body).not.toMatch(/baja|unsubscribe|darse de baja/i);
     expect(DEFAULT_BODY_EN).toContain('{advertiser}');
@@ -232,8 +230,11 @@ describe('placeholders + email', () => {
   it('formats numbers the Spanish way', () => {
     expect(fmtInt(1234567)).toBe('1.234.567');
     expect(fmtInt(1234567, 'en')).toBe('1,234,567');
-    expect(fmtPct(0.0254)).toBe('2,5%');
-    expect(fmtPct(0.0254, 'en')).toBe('2.5%');
+    expect(fmtPct(0.0956)).toBe('9,56%');   // like the dashboard: 2 decimals under 10%
+    expect(fmtPct(0.0174, 'en')).toBe('1.74%');
+    expect(fmtPct(0.255)).toBe('25,5%');
+    expect(fmtPct(1)).toBe('100%');
+    expect(fmtPct(0)).toBe('0%');
     expect(fmtDay('2026-12-03')).toBe('3 dic 2026');
     expect(fmtDay('2026-12-03', 'en')).toBe('3 Dec 2026');
   });
@@ -246,23 +247,26 @@ describe('placeholders + email', () => {
 });
 
 describe('CSV', () => {
-  it('is UTF-8 with BOM, one file with the chosen sections', () => {
-    const csv = reportCsv(sample(), ['summary', 'days']);
-    expect(csv.startsWith('﻿')).toBe(true);
+  it('is UTF-8 with BOM, one file with the chosen sections, the period written out', () => {
+    const csv = reportCsv(sample(), ['summary', 'sources']);
+    expect(csv.startsWith('\uFEFF')).toBe(true);
     expect(csv).toContain('Anunciante,CasaLimpia');
+    expect(csv).toContain('Período del reporte,Del 1 nov 2026 al 7 nov 2026');
+    expect(csv).toContain('Web,casa-libre.com.py');
+    expect(csv).toContain('Contacto,info@casa-libre.com');
     expect(csv).toContain('Resumen');
-    expect(csv).toContain('Por día');
-    expect(csv).not.toContain('Por dispositivo');
+    expect(csv).toContain('Sitio web vs app móvil');
+    expect(csv).not.toContain('Momento del día');
     expect(csv).toContain('Tasa de clics,100%');
     expect(csv.split('\r\n').length).toBeGreaterThan(10);
   });
   it('quotes cells with commas', () => {
     const r = sample('en');
-    r.listings[0].title = 'Flat, 2 rooms';
-    expect(reportCsv(r, ['listings'])).toContain('"Flat, 2 rooms"');
+    r.advertiser = 'Clean, Co';
+    expect(reportCsv(r, ['summary'])).toContain('"Clean, Co"');
   });
   it('tables follow the sections and file names are clean', () => {
-    expect(reportTables(sample(), ['devices', 'sources']).map((t) => t.key)).toEqual(['devices', 'sources']);
+    expect(reportTables(sample(), ['dayparts', 'sources']).map((t) => t.key)).toEqual(['sources', 'dayparts']);
     expect(fileBase(sample())).toBe('casa-libre-casalimpia-2026-11-01_2026-11-07');
   });
 });
@@ -275,13 +279,20 @@ describe('PDF', () => {
     expect(doc.getPageCount()).toBeLessThanOrEqual(3);
     expect(doc.getTitle()).toContain('CasaLimpia');
   });
-  it('adds pages when a table is long', async () => {
-    const r = sample();
-    r.days = Array.from({ length: 90 }, (_, i) => ({ day: `2026-11-${String((i % 28) + 1).padStart(2, '0')}`, views: i, wa: 1, site: 0, clicks: 1, ctr: 0.1 }));
-    const doc = await PDFDocument.load(await reportPdf(r, ['summary', 'days']));
-    expect(doc.getPageCount()).toBeGreaterThan(1);
+  it('fits on one page with every block, in Spanish and English, and links the website + email', async () => {
+    for (const lang of ['es', 'en']) {
+      const doc = await PDFDocument.load(await reportPdf(sample(lang), SECTION_KEYS));
+      expect(doc.getPageCount()).toBe(1);
+      expect(doc.getTitle()).toContain(lang === 'en' ? 'From 1 Nov 2026 to 7 Nov 2026' : 'Del 1 nov 2026 al 7 nov 2026');
+      const annots = doc.getPage(0).node.Annots();
+      expect(annots && annots.size()).toBe(3);   // logo + website, email
+    }
   });
-  it('drops characters the PDF font cannot draw', () => {
-    expect(pdfSafe('Día → ñandú 😀 “ok”')).toBe('Día - ñandú  “ok”');
+  it('a block can be left out', async () => {
+    const doc = await PDFDocument.load(await reportPdf(sample(), ['summary']));
+    expect(doc.getPageCount()).toBe(1);
+  });
+  it('only drops control characters (brand fonts draw accents and symbols)', () => {
+    expect(pdfSafe('Día\n0–7 · ñandú')).toBe('Día 0–7 · ñandú');
   });
 });

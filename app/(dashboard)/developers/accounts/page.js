@@ -9,6 +9,7 @@ import { useMemo, useState } from 'react';
 import { Search, Building2 } from 'lucide-react';
 import { T, CARD, PageHeader, Pill, fmtDate, inputCls, btnPrimary, btnSecondary, Banner } from '@/components/automations/ui';
 import { useDialog } from '@/components/Dialog';
+import { useMarkSeen } from '@/components/unread';
 import { unitCap } from '@/lib/devpackCore';
 import { COUNTRY_NAMES, DEV_STATUS, PROJECT_STATUS, SUB_STATUS, INVOICE_STATUS, STAGE_LABEL, fmtUsd, pausedLabel, pausedTone, isDevDeletedProject, invoiceReasonLabel } from '@/lib/devpackAdmin';
 import {
@@ -26,6 +27,7 @@ const NEXT_INVOICE_ERR = {
 
 export default function DeveloperAccountsPage() {
   const { data, error, loading, reload } = useDevData('/api/developers?view=accounts');
+  useMarkSeen('devAccounts');   // clears this admin's sidebar badge (lib/unread.js)
   const [q, setQ] = useState('');
   const [showDeleted, setShowDeleted] = useState(false);
   const [openId, setOpenId] = useState(null);

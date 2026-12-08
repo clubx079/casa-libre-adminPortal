@@ -10,6 +10,7 @@ import { T, PageHeader, Pill, Banner, fmtDate, btnSecondary } from '@/components
 import { COUNTRY_NAMES } from '@/lib/devpackAdmin';
 import { leadsCsv } from '@/lib/devLeadsCore';
 import { CountryTag, Drawer, TableBox, InfoList, Section, Stat, useDevData } from '@/components/developers/ui';
+import { useMarkSeen } from '@/components/unread';
 
 const KIND_TONE = { whatsapp: 'success', website: 'info', instagram: 'warning', facebook: 'info', brochure: 'neutral', share: 'warning' };
 const TABS = [['leads', 'Leads'], ['clicks', 'Clicks'], ['projects', 'By project']];
@@ -59,6 +60,7 @@ function matches(r, needle) {
 
 export default function DevelopmentLeadsPage() {
   const { data, error, loading } = useDevData('/api/developers/leads');
+  useMarkSeen('devLeads');   // clears this admin's sidebar badge (lib/unread.js)
   const [tab, setTab] = useState('leads');
   const [q, setQ] = useState('');
   const [project, setProject] = useState('');

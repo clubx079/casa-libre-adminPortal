@@ -233,7 +233,7 @@ export default function AdminShell({ admin, pages = null, lang = 'es', countries
   const unread = useUnreadCounts(path);
   // '/alerts' = OPEN alerts (lib/alerts.js): clears only when a team member answers or marks it handled.
   // '/email' = unread info@ conversations of the types chosen in Email → Settings → Sidebar badge.
-  const BADGE = { '/reports': unread.reports, '/feedbacks': unread.feedbacks, '/inbox': unread.inbox, '/alerts': unread.alerts, '/email': unread.email, '/developers': unread.developers };
+  const BADGE = { '/reports': unread.reports, '/feedbacks': unread.feedbacks, '/inbox': unread.inbox, '/alerts': unread.alerts, '/email': unread.email, '/developers': unread.developers, '/developers/leads': unread.devLeads, '/developers/sales-leads': unread.devSalesLeads, '/developers/accounts': unread.devAccounts };
 
   // '/developers' and '/ads' have sub-pages of their own in the sidebar, so they only light up on their exact path.
   const EXACT = ['/developers', '/ads'];

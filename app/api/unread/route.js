@@ -1,4 +1,4 @@
-// GET  /api/unread → { reports, feedbacks, inbox, alerts, email, developers }: rows the SIGNED-IN admin hasn't seen yet in
+// GET  /api/unread → { reports, feedbacks, devLeads, devSalesLeads, devAccounts, inbox, alerts, email, developers }: rows the SIGNED-IN admin hasn't seen yet in
 //                    the active country (sidebar badges). Each team member has their own.
 //                    inbox = WhatsApp conversations with unread messages (Relay, the real
 //                    number) — shared by the team like WhatsApp itself: opening the chat reads it.

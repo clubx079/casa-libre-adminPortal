@@ -115,8 +115,19 @@ describe('team traffic (owner 2026-12-08: never show Pakistan)', () => {
                { id: 'C2', project_id: 'p1', kind: 'website', created_at: '2026-12-08T10:01:00Z', country: 'PY' }],
       projects: [{ id: 'p1', name: 'A', city: 'Asunción' }], now: Date.parse('2026-12-08T12:00:00Z'),
     });
-    expect(JSON.stringify(v)).not.toContain('C1');
-    expect(JSON.stringify(v)).not.toContain('L1');
-    expect(JSON.stringify(v)).toContain('C2');
+    const { teamLeads, ...shown } = v;
+    expect(JSON.stringify(shown)).not.toContain('C1');
+    expect(JSON.stringify(shown)).not.toContain('L1');
+    expect(JSON.stringify(shown)).toContain('C2');
+    expect(v.totals.leads).toBe(0);
+    expect(v.totals.teamTests).toBe(1);
+    // listed only behind "Show team tests", marked as a team test (owner 2026-12-08)
+    expect(teamLeads.map((l) => [l.id, l.team])).toEqual([['L1', true]]);
+  });
+  it('carries the optional email of a lead', async () => {
+    const { buildLeadsView, leadsCsv } = await import('../lib/devLeadsCore.js');
+    const v = buildLeadsView({ leads: [{ id: 'L2', project_id: 'p1', created_at: '2026-12-08T10:00:00Z', country: 'PY', name: 'Ana', phone: '+595981', email: 'ana@example.com' }], projects: [{ id: 'p1', name: 'A' }] });
+    expect(v.leads[0].email).toBe('ana@example.com');
+    expect(leadsCsv(v.leads)).toContain('ana@example.com');
   });
 });

@@ -54,7 +54,7 @@ function Funnel({ f }) {
 
 function matches(r, needle) {
   if (!needle) return true;
-  return [r.name, r.phone, r.message, r.project?.name, r.developer, r.place, r.ip, r.device, r.user?.email, r.utmText, r.firstVisit, r.lead?.name, r.lead?.phone]
+  return [r.name, r.phone, r.email, r.message, r.project?.name, r.developer, r.place, r.ip, r.device, r.user?.email, r.utmText, r.firstVisit, r.lead?.name, r.lead?.phone]
     .filter(Boolean).join(' ').toLowerCase().includes(needle);
 }
 
@@ -66,14 +66,17 @@ export default function DevelopmentLeadsPage() {
   const [project, setProject] = useState('');
   const [openLead, setOpenLead] = useState(null);
   const [openClick, setOpenClick] = useState(null);
+  const [showTeam, setShowTeam] = useState(false);   // our own tests from Pakistan: hidden unless asked
 
   const country = data?.country;
   const needle = q.trim().toLowerCase();
-  const leads = useMemo(() => (data?.leads || []).filter((l) => (!project || l.project.id === project) && matches(l, needle)), [data, project, needle]);
+  const teamLeads = data?.teamLeads || [];
+  const allLeads = useMemo(() => (showTeam ? [...(data?.leads || []), ...teamLeads].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))) : data?.leads || []), [data, showTeam]); // eslint-disable-line react-hooks/exhaustive-deps
+  const leads = useMemo(() => allLeads.filter((l) => (!project || l.project.id === project) && matches(l, needle)), [allLeads, project, needle]);
   const clicks = useMemo(() => (data?.clicks || []).filter((c) => (!project || c.project.id === project) && matches(c, needle)), [data, project, needle]);
   const projects = data?.byProject || [];
   const t = data?.totals || {};
-  const lead = openLead ? (data?.leads || []).find((l) => l.id === openLead) : null;
+  const lead = openLead ? allLeads.find((l) => l.id === openLead) : null;
   const click = openClick ? (data?.clicks || []).find((c) => c.id === openClick) : null;
 
   function downloadCsv() {
@@ -120,7 +123,7 @@ export default function DevelopmentLeadsPage() {
       {error ? <Banner>Could not load: {error}</Banner> : null}
 
       <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
-        <Stat label="Leads" value={t.leads ?? '—'} hint={`${t.leads7 ?? 0} in the last 7 days · ${t.callbacks ?? 0} asked to be called`} />
+        <Stat label="Leads" value={t.leads ?? '—'} hint={`${t.leads7 ?? 0} in the last 7 days · ${t.callbacks ?? 0} asked to be called${t.teamTests ? ` · ${t.teamTests} team test${t.teamTests === 1 ? '' : 's'} hidden` : ''}`} />
         <Stat label="Went on to WhatsApp" value={t.leads ? `${Math.round((100 * (t.waOpened || 0)) / t.leads)}%` : '—'} hint={`${t.waOpened ?? 0} of ${t.leads ?? 0} leads opened WhatsApp`} />
         <Stat label="WhatsApp opens" value={t.whatsapp ?? '—'} hint="all project WhatsApp buttons" />
         <Stat label="Developer site visits" value={(t.website ?? 0) + (t.social ?? 0)} hint={`${t.website ?? 0} website · ${t.social ?? 0} Instagram / Facebook · ${t.brochure ?? 0} brochure · ${t.share ?? 0} from shared links`} />
@@ -147,6 +150,11 @@ export default function DevelopmentLeadsPage() {
             <option value="">All projects</option>
             {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
+          {tab === 'leads' && teamLeads.length ? (
+            <button type="button" onClick={() => setShowTeam((v) => !v)} className={btnSecondary} style={{ borderColor: T.borderLight, color: T.textPrimary }}>
+              {showTeam ? 'Hide team tests' : `Show team tests (${teamLeads.length})`}
+            </button>
+          ) : null}
         </div>
       ) : null}
 
@@ -157,8 +165,9 @@ export default function DevelopmentLeadsPage() {
             <tr key={l.id} onClick={() => setOpenLead(l.id)} className="border-b cursor-pointer hover:bg-[#FAF7F1]" style={{ borderColor: T.borderLight }}>
               <td className="px-4 py-3 text-[12px] whitespace-nowrap" style={body}>{fmtDate(l.created_at, true)}</td>
               <td className="px-4 py-3 max-w-[200px]">
-                <span className="block text-[13px] font-semibold truncate" style={{ color: T.textPrimary }}>{l.name}</span>
+                <span className="flex items-center gap-1.5 text-[13px] font-semibold" style={{ color: T.textPrimary }}><span className="truncate">{l.name}</span>{l.team ? <Pill tone="neutral">Team test</Pill> : null}</span>
                 <span className="block text-[12px] tabular-nums" style={body}>{l.phone}</span>
+                {l.email ? <span className="block text-[11.5px] truncate" style={muted}>{l.email}</span> : null}
               </td>
               <td className="px-4 py-3 max-w-[200px] text-[12.5px]" style={body}>
                 <span className="block truncate">{l.project.name}</span>
@@ -221,6 +230,8 @@ export default function DevelopmentLeadsPage() {
               <InfoList rows={[
                 ['Name', lead.name],
                 ['Phone', <ExtLink key="p" href={waLink(lead.phone)}>{lead.phone}</ExtLink>],
+                ['Email', lead.email ? <ExtLink key="e" href={`mailto:${lead.email}`}>{lead.email}</ExtLink> : null],
+                ...(lead.team ? [['Team test', 'Sent from Pakistan (our team): listed, but not counted in the numbers']] : []),
                 ['Message', lead.message],
                 ['Tapped the button', lead.tappedAt ? fmtDate(lead.tappedAt, true) : 'Not recorded (before tap tracking)'],
                 ['WhatsApp', lead.whatsappOpenedAt ? `Opened ${fmtDate(lead.whatsappOpenedAt, true)}` : lead.kind === 'callback' ? 'Asked to be called instead' : 'Filled the form but did not open WhatsApp'],

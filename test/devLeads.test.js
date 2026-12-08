@@ -29,7 +29,7 @@ describe('buildLeadsView', () => {
   it('leads newest first, with project, developer, unit, account, place and WhatsApp from the linked click', () => {
     expect(v.leads.map((l) => l.id)).toEqual(['L1', 'L2']);
     const a = v.leads[0];
-    expect(a.project).toEqual({ id: 'p1', name: 'Aether', city: 'Asunción', url: 'https://casa-libre.com.py/proyectos/asuncion/aether' });
+    expect(a.project).toEqual({ id: 'p1', name: 'Aether', city: 'Asunción', url: 'https://casa-libre.com.py/proyecto/p1' });
     expect(a.developer).toBe('Civis');
     expect(a.unit).toBe('3B');
     expect(a.user.email).toBe('ana@example.com');
@@ -63,7 +63,7 @@ describe('helpers', () => {
     expect(utmText({ source: 'facebook', medium: 'cpc', campaign: 'launch', content: 'v2' })).toBe('facebook / cpc / launch · content: v2');
     expect(utmText(null)).toBe(null);
     expect(firstVisitText({ medium: 'x' })).toBe(null);
-    expect(projectUrl('https://x.com', { slug: 'a b', city_slug: 'c' })).toBe('https://x.com/proyectos/c/a%20b');
+    expect(projectUrl('https://x.com', { id: 'a b', slug: 'x', city_slug: 'c' })).toBe('https://x.com/proyecto/a%20b');
   });
   it('CSV quotes commas and quotes', () => {
     const csv = leadsCsv([{ created_at: '2026-12-01', name: 'Ana, "A"', phone: '1', kindLabel: 'Before WhatsApp', project: { name: 'P' } }]);

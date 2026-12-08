@@ -325,7 +325,7 @@ export default function DeveloperApprovalsPage() {
             <div className="flex flex-wrap items-center gap-2">
               <StatusPill map={PROJECT_STATUS} s={prj.status} />
               {prj.paused_at ? <Pill tone={pausedTone(prj)}>{pausedLabel(prj)} {isDevDeletedProject(prj) ? 'on' : 'since'} {fmtDate(prj.paused_at)}</Pill> : null}
-              {prj.status === 'approved' && prj.slug ? <span className="text-[12px] inline-flex items-center gap-1" style={{ color: T.textSecondary }}><ExternalLink className="w-3.5 h-3.5" />/proyectos/{prj.city_slug}/{prj.slug}</span> : null}
+              {prj.status === 'approved' && prj.id ? <span className="text-[12px] inline-flex items-center gap-1" style={{ color: T.textSecondary }}><ExternalLink className="w-3.5 h-3.5" />/proyecto/{prj.id}</span> : null}
             </div>
             {prj.paused_at ? <div className="text-[12.5px] px-3 py-2 rounded-[10px]" style={{ background: isDevDeletedProject(prj) ? T.dangerSurface : T.warningSurface, color: isDevDeletedProject(prj) ? T.danger : T.warning }}>{isDevDeletedProject(prj) ? 'The developer deleted this project from My projects: it and its units are off the site and it does not count on their plan. Nothing was erased; the developer can recover it.' : prj.paused_reason === 'plan_limit' ? 'Paused because the plan allows fewer projects: it is off the site with its units and comes back when the developer upgrades or picks it to stay live.' : 'Paused: the project and its units are off the site.'}</div> : null}
             {prj.review_note ? <div className="text-[12.5px] px-3 py-2 rounded-[10px]" style={{ background: T.infoSurface, color: T.info }}>Team note: {prj.review_note}</div> : null}

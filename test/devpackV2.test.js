@@ -226,3 +226,16 @@ describe('account emails shown in the admin (owner 2026-12-08)', () => {
     expect(shownAccountEmail(null)).toBe(null);
   });
 });
+
+// Payment label: imported (Tu Lugar) developers are Free (owner 2026-12-08)
+import { paymentLabel, isImportedDeveloper } from '../lib/devpackAdmin.js';
+it('paymentLabel: Free for imported developers, else bank / card', () => {
+  const sub = { payment_method: 'bank' };
+  expect(paymentLabel(sub, { review_note: 'Imported from Tu Lugar (not claimed yet)' })).toBe('Free');
+  expect(paymentLabel(sub, { review_note: 'Importado de Tu Lugar para pruebas (sandbox)' })).toBe('Free');
+  expect(paymentLabel(sub, { review_note: null })).toBe('Bank transfer');
+  expect(paymentLabel({ payment_method: 'card' }, {})).toBe('Card');
+  expect(paymentLabel({ payment_method: 'card' }, {}, { long: true })).toBe('Card (Stripe)');
+  expect(paymentLabel(null, {})).toBe('—');
+  expect(isImportedDeveloper({ review_note: 'Logo blurry' })).toBe(false);
+});

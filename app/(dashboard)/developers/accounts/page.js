@@ -11,7 +11,7 @@ import { T, CARD, PageHeader, Pill, fmtDate, inputCls, btnPrimary, btnSecondary,
 import { useDialog } from '@/components/Dialog';
 import { useMarkSeen } from '@/components/unread';
 import { unitCap } from '@/lib/devpackCore';
-import { COUNTRY_NAMES, DEV_STATUS, PROJECT_STATUS, SUB_STATUS, INVOICE_STATUS, STAGE_LABEL, fmtUsd, pausedLabel, pausedTone, isDevDeletedProject, invoiceReasonLabel } from '@/lib/devpackAdmin';
+import { COUNTRY_NAMES, DEV_STATUS, PROJECT_STATUS, SUB_STATUS, INVOICE_STATUS, STAGE_LABEL, fmtUsd, pausedLabel, pausedTone, isDevDeletedProject, invoiceReasonLabel, paymentLabel } from '@/lib/devpackAdmin';
 import {
   CountryTag, useToast, Toast, Drawer, TableBox, Field, InfoList, Section, Stat, useDevData, devCall, PendingSetup, ResultPanel,
   Pending039, deletePrompt, emailLine, errorText,
@@ -154,7 +154,7 @@ export default function DeveloperAccountsPage() {
               </td>
               <td className="px-4 py-3 text-[12.5px]" style={{ color: T.textBody }}>{s ? `${s.planName}${s.term_months > 1 ? ` · ${s.term_months} mo` : ''}` : '—'}{s?.coupon_code ? <span className="block text-[11px] font-mono" style={{ color: T.textMuted }}>{s.coupon_code}</span> : null}{s?.pending_plan_code ? <span className="block text-[11px]" style={{ color: T.warning }}>→ {s.pendingPlanName} at period end</span> : null}</td>
               <td className="px-4 py-3">{s ? <StatusPill map={SUB_STATUS} s={s.status} /> : <span className="text-[12px]" style={{ color: T.textMuted }}>No plan</span>}</td>
-              <td className="px-4 py-3 text-[12.5px]" style={{ color: T.textBody }}>{s ? (s.payment_method === 'bank' ? 'Bank transfer' : 'Card') : '—'}</td>
+              <td className="px-4 py-3 text-[12.5px]" style={{ color: T.textBody }}>{paymentLabel(s, d)}</td>
               <td className="px-4 py-3 text-[12px] whitespace-nowrap" style={{ color: T.textBody }}>{s?.current_period_start ? `${fmtDate(s.current_period_start)} → ${fmtDate(s.current_period_end)}` : '—'}</td>
               <td className="px-4 py-3 text-[12.5px] whitespace-nowrap" style={{ color: T.textBody }}>{fmtDate(s?.commitment_end)}</td>
               <td className="px-4 py-3 text-[12.5px] tabular-nums" style={{ color: T.textBody }}>{d.projects.length}<span className="block text-[11px]" style={{ color: T.textMuted }}>{d.projects.filter((p) => p.status === 'approved' && !p.paused_at).length} live</span>{d.projects.some((p) => p.paused_at && !isDevDeletedProject(p)) ? <span className="block text-[11px]" style={{ color: T.warning }}>{d.projects.filter((p) => p.paused_at && !isDevDeletedProject(p)).length} paused</span> : null}{d.projects.some(isDevDeletedProject) ? <span className="block text-[11px]" style={{ color: T.danger }}>{d.projects.filter(isDevDeletedProject).length} deleted by developer</span> : null}</td>
@@ -214,7 +214,7 @@ export default function DeveloperAccountsPage() {
                     sub.previous_plan_code ? ['Plan changed', `from ${sub.previousPlanName}${sub.plan_changed_at ? ` on ${fmtDate(sub.plan_changed_at)}` : ''}`] : null,
                     ['Status', <StatusPill key="s" map={SUB_STATUS} s={sub.status} />],
                     ['Term', `${sub.term_months} month${sub.term_months > 1 ? 's' : ''} · commitment ${sub.commitMonths || sub.term_months} months`],
-                    ['Payment method', sub.payment_method === 'bank' ? 'Bank transfer' : 'Card (Stripe)'],
+                    ['Payment method', paymentLabel(sub, dev, { long: true })],
                     ['Coupon', sub.coupon_code || '—'],
                     ['Quote', sub.quoteTotal != null ? `${fmtUsd(sub.quoteToday)} first month · ${fmtUsd(sub.quoteTotal)} over the commitment` : '—'],
                     ['Current period', sub.current_period_start ? `${fmtDate(sub.current_period_start)} → ${fmtDate(sub.current_period_end)}` : 'Not paid yet'],

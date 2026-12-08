@@ -215,3 +215,14 @@ describe('paused projects + invoice labels', () => {
     expect(bankInvoiceDetail({ ...sub, quote: null, coupon_code: null }, 2, 399, 399).discount_usd).toBeNull();
   });
 });
+
+describe('account emails shown in the admin (owner 2026-12-08)', () => {
+  it('hides our own placeholder logins, keeps real addresses', async () => {
+    const { shownAccountEmail } = await import('../lib/devpackAdmin.js');
+    expect(shownAccountEmail('omar+tl-idesa@airosofts.com')).toBe(null);
+    expect(shownAccountEmail('OMAR+devpack-staging@Airosofts.com')).toBe(null);
+    expect(shownAccountEmail('ventas@idesa.com.py')).toBe('ventas@idesa.com.py');
+    expect(shownAccountEmail('')).toBe(null);
+    expect(shownAccountEmail(null)).toBe(null);
+  });
+});

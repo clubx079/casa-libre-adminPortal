@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { T, CARD, inputCls, btnPrimary, Banner, fmtDate } from '@/components/automations/ui';
 import { PUSH_KINDS } from '@/lib/pushStats';
+import { IosNotification, AndroidNotification } from '@/components/push/PhoneNotification';
 
 const NAMES = { py: 'Paraguay', bo: 'Bolivia', uy: 'Uruguay', ve: 'Venezuela', sv: 'El Salvador' };
 const CONFIG_LABEL = {
@@ -89,8 +90,45 @@ function KindStats({ st, tracking, loading }) {
   );
 }
 
+// The real notifications this kind sent (newest different messages), drawn as the phone shows
+// them — iPhone or Android, whichever got it most — in English with "See original".
+function Example({ m }) {
+  const [orig, setOrig] = useState(false);
+  const hasEn = (m.titleEn && m.titleEn !== m.title) || (m.bodyEn && m.bodyEn !== m.body);
+  const title = orig || !hasEn ? m.title : m.titleEn || m.title;
+  const body = orig || !hasEn ? m.body : m.bodyEn || m.body;
+  const android = m.android > m.ios;
+  const phones = [m.ios ? `${num(m.ios)} iPhone` : null, m.android ? `${num(m.android)} Android` : null].filter(Boolean).join(' · ');
+  return (
+    <div className="space-y-1.5">
+      {android ? <AndroidNotification title={title} body={body} at={m.last} /> : <IosNotification title={title} body={body} at={m.last} />}
+      <div className="px-1 text-[11px] leading-snug" style={{ color: 'rgba(255,255,255,.78)' }}>
+        Sent {num(m.times)} time{m.times === 1 ? '' : 's'}{phones ? ` (${phones})` : ''} · opened {num(m.opened)} · last {fmtDate(m.last, true)}
+        {hasEn ? <> · <button type="button" className="underline" onClick={() => setOrig((v) => !v)}>{orig ? 'See English' : 'See original'}</button></> : null}
+      </div>
+    </div>
+  );
+}
+
+function KindExamples({ list, loading, enabled }) {
+  if (loading) return null;
+  return (
+    <div className="rounded-[14px] p-4" style={{ background: 'linear-gradient(135deg,#2b3a55 0%,#4a3b63 55%,#7a4b5c 100%)' }}>
+      <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
+        <p className="text-[12px] font-semibold text-white">What people actually got{list?.length ? ` — the ${list.length === 1 ? 'latest message' : `${list.length} latest different messages`}` : ''}</p>
+        <p className="text-[11px]" style={{ color: 'rgba(255,255,255,.7)' }}>{list?.length ? 'Shown in English as it looks on the phone · “See original” = the exact words sent' : ''}</p>
+      </div>
+      {list?.length ? (
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{list.map((m, i) => <Example key={i} m={m} />)}</div>
+      ) : (
+        <p className="text-[12.5px]" style={{ color: 'rgba(255,255,255,.8)' }}>{enabled ? 'Nothing sent yet in this country — the first one will show here.' : 'Switched off — nothing sent yet.'}</p>
+      )}
+    </div>
+  );
+}
+
 // One kind (or a group's global settings): switch, texts, numbers, save.
-function KindCard({ kind, s, d, saved, onSave, global = false, title, sub, stats }) {
+function KindCard({ kind, s, d, saved, onSave, global = false, title, sub, stats, examples }) {
   const [draft, setDraft] = useState({});
   const [busy, setBusy] = useState('');
   const [errors, setErrors] = useState({});
@@ -117,6 +155,7 @@ function KindCard({ kind, s, d, saved, onSave, global = false, title, sub, stats
       </div>
       <div className="mt-3 space-y-3">
         {stats ? <KindStats {...stats} /> : null}
+        {examples ? <KindExamples {...examples} enabled={s.enabled} /> : null}
         {!global && (d.vars || []).length > 0 && (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <label className="block">
@@ -200,7 +239,7 @@ export default function PushSettings() {
           </div>
           <KindCard kind={g.key} s={S[g.key]} d={Dft[g.key]} saved={saved[g.key]} onSave={onSave} global
             stats={statsFor(g.kinds)} title={`All ${g.title.toLowerCase()} notifications`} sub={g.key === 'owner' ? 'Master switch and send hours for the four below (“Someone is interested” is sent right away, any time).' : 'Master switch, send hours and how many a day. Notifications sent by the team count towards the daily limit too.'} />
-          {g.kinds.map((k) => <KindCard key={k} kind={k} s={S[k]} d={Dft[k]} saved={saved[k]} onSave={onSave} stats={statsFor([k])} />)}
+          {g.kinds.map((k) => <KindCard key={k} kind={k} s={S[k]} d={Dft[k]} saved={saved[k]} onSave={onSave} stats={statsFor([k])} examples={{ loading: !stats, list: stats?.samples?.[k] || [] }} />)}
         </section>
       ))}
     </div>

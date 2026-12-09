@@ -237,7 +237,9 @@ export default function AdminShell({ admin, pages = null, lang = 'es', countries
 
   // '/developers' and '/ads' have sub-pages of their own in the sidebar, so they only light up on their exact path.
   const EXACT = ['/developers', '/ads'];
-  const isActive = (href) => (href === '/' || EXACT.includes(href) ? path === href : path === href || path.startsWith(href + '/'));
+  // A placement's own page (/ads/<id>) belongs to Placements.
+  const adPlacement = /^\/ads\/(?!advertisers(\/|$)|settings(\/|$)|reports(\/|$))[^/]+$/.test(path || '');
+  const isActive = (href) => (href === '/ads/settings' && adPlacement) || (href === '/' || EXACT.includes(href) ? path === href : path === href || path.startsWith(href + '/'));
   const activeGroup = groups.find((g) => g.items.some(([href]) => isActive(href)))?.key || null;
 
   // Which sections the admin opened (remembered in this browser). The current page's section is always open.

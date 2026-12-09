@@ -2,7 +2,8 @@
 // Notifications → Settings: every AUTOMATIC app notification — switch it on/off, change its
 // text, its send hours and limits. Saved in push_settings (migration 035); the website reads
 // them on every hourly run (lib/pushCatalog.js), so a change applies from the next run.
-// API: /api/push/settings. Active country.
+// API: /api/push/settings. Active country. Each kind also shows how many were sent and opened
+// (tapped) and the click rate — /api/push/settings/stats (owner 2026-12-09).
 import { useCallback, useEffect, useState } from 'react';
 import { T, CARD, inputCls, btnPrimary, Banner, fmtDate } from '@/components/automations/ui';
 import { PUSH_KINDS } from '@/lib/pushStats';
@@ -55,8 +56,41 @@ function ConfigFields({ config, defaults, value, onChange, errors }) {
   );
 }
 
+const num = (v) => Number(v || 0).toLocaleString('en-US');
+const rate = (n, of) => (of ? `${((100 * n) / of).toFixed(n && (100 * n) / of < 10 ? 1 : 0)}%` : '—');
+const sumStats = (list) => list.filter(Boolean).reduce((a, b) => ({
+  sent: a.sent + b.sent, failed: a.failed + b.failed, opened: a.opened + b.opened, trackedSent: a.trackedSent + b.trackedSent,
+  last: !a.last || (b.last && b.last > a.last) ? b.last : a.last,
+}), { sent: 0, failed: 0, opened: 0, trackedSent: 0, last: null });
+
+// Sent / opened / click rate for one kind (or the sum of a group's kinds).
+function KindStats({ st, tracking, loading }) {
+  if (loading) return <div className="text-[12px]" style={{ color: T.textMuted }}>Loading sent and click numbers…</div>;
+  const all = st?.all || sumStats([]);
+  const d30 = st?.d30 || sumStats([]);
+  const counting = !!tracking?.since;
+  const tiles = [
+    ['Sent, all time', num(all.sent), all.failed ? `${num(all.failed)} failed` : 'none failed'],
+    ['Sent, last 30 days', num(d30.sent), counting ? `click rate ${rate(d30.opened, d30.trackedSent)}` : ''],
+    ['Opened (tapped)', counting ? num(all.opened) : '—', counting ? 'all time' : 'taps not counted yet'],
+    ['Click rate', counting ? rate(all.opened, all.trackedSent) : '—', counting ? `${num(all.opened)} of ${num(all.trackedSent)} sent since taps are counted` : 'needs the app update'],
+    ['Last sent', all.last ? fmtDate(all.last, true) : 'never', ''],
+  ];
+  return (
+    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-px overflow-hidden rounded-[10px]" style={{ background: T.borderLight, border: `1px solid ${T.borderLight}` }}>
+      {tiles.map(([label, value, sub]) => (
+        <div key={label} className="px-3 py-2" style={{ background: T.bgSurface }}>
+          <div className="text-[10.5px] font-mono uppercase tracking-label" style={{ color: T.textMuted }}>{label}</div>
+          <div className="text-[16px] font-bold tabular-nums leading-tight mt-0.5" style={{ color: T.textPrimary }}>{value}</div>
+          {sub ? <div className="text-[11px] mt-0.5" style={{ color: T.textSecondary }}>{sub}</div> : null}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 // One kind (or a group's global settings): switch, texts, numbers, save.
-function KindCard({ kind, s, d, saved, onSave, global = false, title, sub }) {
+function KindCard({ kind, s, d, saved, onSave, global = false, title, sub, stats }) {
   const [draft, setDraft] = useState({});
   const [busy, setBusy] = useState('');
   const [errors, setErrors] = useState({});
@@ -82,6 +116,7 @@ function KindCard({ kind, s, d, saved, onSave, global = false, title, sub }) {
         <Switch on={s.enabled} busy={!!busy} label={`${title || info.label}: on or off`} onClick={() => save({ enabled: !s.enabled }, 'toggle')} />
       </div>
       <div className="mt-3 space-y-3">
+        {stats ? <KindStats {...stats} /> : null}
         {!global && (d.vars || []).length > 0 && (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <label className="block">
@@ -131,6 +166,14 @@ export default function PushSettings() {
     } catch (e) { setErr(String(e.message || e)); }
   }, []);
   useEffect(() => { load(); }, [load]);
+  const [stats, setStats] = useState(null);     // null = loading; { kinds, tracking } or { error }
+  useEffect(() => {
+    fetch('/api/push/settings/stats', { cache: 'no-store' }).then((r) => r.json()).then(setStats).catch((e) => setStats({ error: String(e.message || e) }));
+  }, []);
+  const statsFor = (kinds) => ({
+    loading: !stats, tracking: stats?.tracking,
+    st: { all: sumStats(kinds.map((k) => stats?.kinds?.[k]?.all)), d30: sumStats(kinds.map((k) => stats?.kinds?.[k]?.d30)) },
+  });
   const onSave = async (patch) => {
     const r = await fetch('/api/push/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) });
     const j = await r.json().catch(() => ({}));
@@ -146,7 +189,9 @@ export default function PushSettings() {
   const { settings: S, defaults: Dft, saved } = data;
   return (
     <div className="space-y-6">
-      <Banner tone="info">Settings for {NAMES[data.country] || data.country}. The website checks them every hour (automatic notifications run once an hour). Notifications you write yourself are on the Send tab.</Banner>
+      <Banner tone="info">Settings for {NAMES[data.country] || data.country}. The website checks them every hour (automatic notifications run once an hour). Notifications you write yourself are on the Send tab.
+        {' '}Each notification shows how many were sent and opened: <b>click rate</b> = opened ÷ sent since the app started counting taps{stats?.tracking?.since ? ` (${fmtDate(stats.tracking.since)})` : ''}.</Banner>
+      {stats?.error ? <Banner tone="warning">Couldn&apos;t load the sent and click numbers: {stats.error}</Banner> : null}
       {GROUPS.map((g) => (
         <section key={g.key} style={CARD} className="overflow-hidden">
           <div className="px-5 md:px-6 py-4 border-b" style={{ borderColor: T.borderLight, background: T.bgSurface }}>
@@ -154,8 +199,8 @@ export default function PushSettings() {
             <p className="text-[12.5px]" style={{ color: T.textSecondary }}>{g.sub}</p>
           </div>
           <KindCard kind={g.key} s={S[g.key]} d={Dft[g.key]} saved={saved[g.key]} onSave={onSave} global
-            title={`All ${g.title.toLowerCase()} notifications`} sub={g.key === 'owner' ? 'Master switch and send hours for the four below (“Someone is interested” is sent right away, any time).' : 'Master switch, send hours and how many a day. Notifications sent by the team count towards the daily limit too.'} />
-          {g.kinds.map((k) => <KindCard key={k} kind={k} s={S[k]} d={Dft[k]} saved={saved[k]} onSave={onSave} />)}
+            stats={statsFor(g.kinds)} title={`All ${g.title.toLowerCase()} notifications`} sub={g.key === 'owner' ? 'Master switch and send hours for the four below (“Someone is interested” is sent right away, any time).' : 'Master switch, send hours and how many a day. Notifications sent by the team count towards the daily limit too.'} />
+          {g.kinds.map((k) => <KindCard key={k} kind={k} s={S[k]} d={Dft[k]} saved={saved[k]} onSave={onSave} stats={statsFor([k])} />)}
         </section>
       ))}
     </div>

@@ -7,7 +7,6 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { AdsTabs } from '@/components/ads/tabs';
 import { T, CARD, PageHeader, Pill, btnPrimary, Banner } from '@/components/automations/ui';
 import { Stat, TableBox, useAdsData } from '@/components/ads/ui';
 import { COUNTRY_NAMES, PLACEMENT_SHORT, COUNTRY_TZ, statusNow, advertiserSlug } from '@/lib/adsAdmin';
@@ -31,7 +30,6 @@ export default function AdsPerformancePage() {
 
   return (
     <div className="space-y-5">
-      <AdsTabs active="overview" />
       <PageHeader
         title="Advertisers — Overview"
         sub={`Our advertising clients on property pages in ${COUNTRY_NAMES[country] || country}: views, clicks and who they reached.`}

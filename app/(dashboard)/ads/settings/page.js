@@ -12,7 +12,6 @@ import { T, CARD, PageHeader, Pill, btnPrimary, btnSecondary, Banner } from '@/c
 import { useDialog } from '@/components/Dialog';
 import { useToast, Toast, useAdsData, adsCall } from '@/components/ads/ui';
 import { Editor, EMPTY, toForm } from '@/components/ads/editor';
-import { AdsTabs } from '@/components/ads/tabs';
 import { COUNTRY_NAMES, COUNTRY_TZ, validateAd, whereText, whenText, statusNow, reachCount } from '@/lib/adsAdmin';
 
 
@@ -67,7 +66,6 @@ export default function AdsSettingsPage() {
 
   return (
     <div className="space-y-5" ref={top}>
-      <AdsTabs active="settings" />
       <PageHeader
         title="Advertisers — Placements"
         sub={`Advertiser placements on property pages in ${COUNTRY_NAMES[country] || country}: which client, where (all listings or chosen neighbourhoods) and when (dates, days, hours — ${tz.split('/')[1].replace('_', ' ')} time).`}

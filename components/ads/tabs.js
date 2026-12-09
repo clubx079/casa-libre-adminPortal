@@ -1,11 +1,9 @@
 'use client';
-// Tabs across the Advertisers section (our paying advertising clients; routes stay /ads/…):
-// Overview · Clients · Placements (each client's ad cards + settings) · Report automation. Each
-// placement has its own page (/ads/<id>) with Analytics / Settings / Preview tabs of its own.
+// The Advertisers section's pages (Overview · Clients · Placements · Report automation) are sidebar
+// links only (owner 2026-12-09: no tab bar, same as Notifications). TabBar stays for a placement's
+// own page (/ads/<id>: Analytics / Settings / Preview).
 import Link from 'next/link';
 import { T } from '@/components/automations/ui';
-
-const TABS = [['overview', '/ads', 'Overview'], ['advertisers', '/ads/advertisers', 'Clients'], ['settings', '/ads/settings', 'Placements · Settings'], ['reports', '/ads/reports', 'Report automation']];
 
 export function TabBar({ tabs, active, onPick }) {
   return (
@@ -20,8 +18,4 @@ export function TabBar({ tabs, active, onPick }) {
       })}
     </div>
   );
-}
-
-export function AdsTabs({ active }) {
-  return <TabBar tabs={TABS} active={active} />;
 }

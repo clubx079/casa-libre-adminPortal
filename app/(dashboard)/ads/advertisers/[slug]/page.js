@@ -6,7 +6,6 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { T, PageHeader, Banner, btnPrimary } from '@/components/automations/ui';
 import { useAdsData, Logo, absLogo } from '@/components/ads/ui';
-import { AdsTabs } from '@/components/ads/tabs';
 import AdAnalytics, { RANGES, SOURCE_OPTIONS, Toggle } from '@/components/ads/AdAnalytics';
 import { COUNTRY_NAMES, COUNTRY_TZ, statusNow } from '@/lib/adsAdmin';
 
@@ -22,7 +21,6 @@ export default function AdvertiserPage({ params }) {
 
   return (
     <div className="space-y-5">
-      <AdsTabs active="advertisers" />
       <Link href="/ads/advertisers" className="inline-block text-[12.5px] underline" style={{ color: T.textSecondary }}>← All clients</Link>
       <PageHeader
         title={<span className="inline-flex items-center gap-3"><Logo src={absLogo(country, ads.find((a) => a.logo_url)?.logo_url)} /><span>{data?.advertiser || slug}</span></span>}

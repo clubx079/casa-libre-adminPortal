@@ -5,10 +5,12 @@
 // now" (only ever to the test addresses) and Download. The daily cron (/api/cron/issues) sends each
 // finished period once. Totals only — never visitor IPs, emails, phones or names.
 // Data: /api/ads/reports (lib/advertiserReports.js; rules in lib/advertiserReportsCore.js).
+// Owner 2026-12-09: every client has its OWN report automation — the list at the top shows each
+// client's status (on/off, Test/Live, who gets it, next report); pick one to set it up (?client=slug).
+// The "files not attached" warning only shows while the LATEST sent report went without its files.
 import { useEffect, useMemo, useState } from 'react';
 import { T, CARD, PageHeader, Pill, Banner, btnPrimary, btnSecondary, inputCls } from '@/components/automations/ui';
 import { useAdsData, adsCall, useToast, Toast, Field, TableBox, Logo, absLogo } from '@/components/ads/ui';
-import { AdsTabs } from '@/components/ads/tabs';
 import { COUNTRY_NAMES } from '@/lib/adsAdmin';
 import {
   SECTIONS, PLACEHOLDERS, TEST_ADDRESS, parseEmails, DEFAULT_SUBJECT, DEFAULT_BODY, DEFAULT_SUBJECT_EN, DEFAULT_BODY_EN, DEFAULT_MILESTONES,
@@ -52,6 +54,55 @@ function Box({ title, sub, children }) {
       </div>
       {children}
     </div>
+  );
+}
+
+// One line under the client's name: what the automation will do next, in plain words.
+function NextUp({ form, preview, live, clientTo, testTo }) {
+  const next = preview.find((w) => w.state === 'due' || w.state === 'upcoming');
+  let tone = T.bgSurface; let text;
+  if (!form.enabled) text = <>Automatic reports are <b>off</b> for this client. Switch them on (top right) and save — nothing is sent until then.</>;
+  else if (!next) text = <>No more reports in the schedule. Turn on <b>Keep in loop</b> or add a day to send more.</>;
+  else {
+    const to = live ? (clientTo.length ? clientTo.join(', ') : 'no client address yet') : `${testTo.join(', ')} (test mode, “[TEST]” in the subject)`;
+    tone = live ? T.successSurface : T.bgSurface;
+    text = <>Next report: <b>{periodLabel(next, 'en')}</b> ({en(next.from)} – {en(next.to)}), sent <b>{en(next.endsOn)}</b> to <b>{to}</b>.</>;
+  }
+  return <div className="rounded-[10px] px-3.5 py-2.5 text-[13px]" style={{ background: tone, color: T.textBody, border: `1px solid ${T.borderLight}` }}>{text}</div>;
+}
+
+// Every client with its own automation status; click one to open its settings below.
+function ClientList({ list, page, country, selected, onPick }) {
+  return (
+    <TableBox head={['Client', 'Automatic reports', 'Mode', 'Goes to', 'Next report', 'Last sent', '']} minWidth={980}>
+      {list.map((a) => {
+        const s = a.settings || {};
+        const live = s.mode === 'live';
+        const view = a.autoLaunch || s.launchOn ? scheduleView(normalizeSettings(s), { launch: a.autoLaunch, endOn: a.endOn, today: page.today }) : [];
+        const next = view.find((w) => w.state === 'due' || w.state === 'upcoming');
+        const last = (page.history || []).find((h) => h.slug === a.slug && h.ok);
+        const to = live ? (s.recipients || []) : (s.testRecipients?.length ? s.testRecipients : [TEST_ADDRESS]);
+        const on = a.slug === selected;
+        return (
+          <tr key={a.slug} className="border-t cursor-pointer transition-colors" style={{ borderColor: T.borderLight, background: on ? T.bgSurface : undefined }} onClick={() => onPick(a.slug)}>
+            <td className={td}>
+              <span className="inline-flex items-center gap-2.5">
+                <Logo src={absLogo(country, a.logo)} />
+                <span><b style={{ color: T.textPrimary }}>{a.name}</b><span className="block text-[11.5px]" style={{ color: T.textSecondary }}>{a.ads.length} placement{a.ads.length === 1 ? '' : 's'}{a.endOn ? ` · ended ${en(a.endOn)}` : ''}</span></span>
+              </span>
+            </td>
+            <td className={td}>{s.enabled ? <Pill tone="success">On</Pill> : <Pill tone="neutral">Off</Pill>}</td>
+            <td className={td}>{live ? <Pill tone="success">Live</Pill> : <Pill tone="info">Test</Pill>}</td>
+            <td className={td} style={{ color: T.textBody }}>{to.length ? to.join(', ') : <span style={{ color: T.warning }}>no address</span>}</td>
+            <td className={`${td} whitespace-nowrap`}>{s.enabled && next ? <>{periodLabel(next, 'en')}<span className="block text-[11.5px]" style={{ color: T.textSecondary }}>{en(next.endsOn)}</span></> : <span style={{ color: T.textMuted }}>—</span>}</td>
+            <td className={`${td} whitespace-nowrap`}>{last ? <>{fmtWhen(last.at)}<span className="block text-[11.5px]" style={{ color: T.textSecondary }}>{last.test ? 'test' : 'to the client'}</span></> : <span style={{ color: T.textMuted }}>never</span>}</td>
+            <td className={`${td} text-right`}>
+              <button type="button" className={on ? btnPrimary : btnSecondary} style={on ? undefined : { borderColor: T.borderLight }} onClick={(e) => { e.stopPropagation(); onPick(a.slug); }}>{on ? 'Open below' : 'Set up'}</button>
+            </td>
+          </tr>
+        );
+      })}
+    </TableBox>
   );
 }
 
@@ -130,6 +181,7 @@ function AdvertiserCard({ a, page, country, onSaved, show }) {
         <Switch on={!!form.enabled} onChange={(v) => set('enabled')(v)} label={form.enabled ? 'Automatic reports ON' : 'Automatic reports OFF'} />
       </div>
       {form.enabled && live && !clientTo.length ? <Banner tone="warning">Live mode needs at least one client address — nothing is sent without one.</Banner> : null}
+      <NextUp form={form} preview={preview} live={live} clientTo={clientTo} testTo={testTo} />
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Box title="Who gets the reports" sub="Sent from info@casa-libre.com as “Casa-Libre”. Each client has its own addresses and mode.">
@@ -248,7 +300,7 @@ function AdvertiserCard({ a, page, country, onSaved, show }) {
         ) : null}
       </Box>
 
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="sticky bottom-0 z-10 -mx-5 px-5 py-3 flex flex-wrap items-center gap-2 bg-white rounded-b-[16px]" style={{ borderTop: `1px solid ${T.borderLight}` }}>
         <button type="button" className={btnPrimary} onClick={() => save()} disabled={!!busy || !dirty}>{busy === 'save' ? 'Saving…' : dirty ? 'Save' : 'Saved'}</button>
         <button type="button" className={btnSecondary} style={{ borderColor: T.borderLight }} onClick={sendTest} disabled={!!busy || !page.bridgeReady || !launch}
           title={`Builds the latest finished period (or the first one so far) and emails it only to ${testTo.join(', ')}`}>
@@ -288,30 +340,56 @@ export default function AdvertiserReportsPage() {
   const country = data?.country || 'py';
   const list = data?.advertisers || [];
   const history = data?.history || [];
-  const oldScript = history.some((h) => h.ok && h.warning);
+  // Only while the newest sent report went without its files (older ones were sent before the
+  // info@ script could attach files — they don't mean anything is wrong now).
+  const newestSent = history.find((h) => h.ok);
+  const oldScript = !!newestSent?.warning;
+
+  // Which client is open: ?client=slug, else the first one.
+  const [picked, setPicked] = useState(null);
+  useEffect(() => { try { setPicked(new URLSearchParams(window.location.search).get('client')); } catch { /* ignore */ } }, []);
+  const selected = list.find((a) => a.slug === picked)?.slug || list[0]?.slug || null;
+  const pick = (slug) => {
+    setPicked(slug);
+    try { const u = new URL(window.location.href); u.searchParams.set('client', slug); window.history.replaceState(null, '', u); } catch { /* ignore */ }
+    setTimeout(() => document.getElementById('client-settings')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 30);
+  };
+  const current = list.find((a) => a.slug === selected);
+  const onCount = list.filter((a) => a.settings?.enabled).length;
+  const liveCount = list.filter((a) => a.settings?.mode === 'live').length;
 
   return (
     <div className="space-y-5">
-      <AdsTabs active="reports" />
       <PageHeader
-        title="Advertisers — Report automation"
-        sub={`Email each client in ${COUNTRY_NAMES[country] || country} a report of how their placements did: Day 0–7, Day 7–14, Day 14–30 after launch, then every N days. Checked once a day; each period is sent once.`}
+        title="Report automation"
+        sub={`Each advertising client in ${COUNTRY_NAMES[country] || country} gets its own report of how its placements did — Day 0–7, Day 7–14, Day 14–30 after launch, then every N days. Checked once a day; each period is sent once.`}
       />
       {error ? <Banner>Could not load: {error}</Banner> : null}
       {data?.pending ? <Banner tone="warning"><b>Advertiser placements are not set up in {COUNTRY_NAMES[country] || 'this country'} yet.</b> Run migrations 031–033 (buyer portal repo).</Banner> : null}
       {data && !data.pending && !data.bridgeReady ? <Banner tone="warning"><b>The info@ Gmail bridge is not connected</b> (GMAIL_BRIDGE_URL / GMAIL_BRIDGE_SECRET), so nothing can be sent. Downloads still work.</Banner> : null}
-      {data && !data.pending ? (
-        <Banner tone="info">Every client starts in <b>Test mode</b>: its reports go only to its test addresses with “[TEST]” in the subject. Switch a client to <b>Live</b> when its reports should go to the client. “Send test now” never goes to the client.</Banner>
-      ) : null}
-      {oldScript ? <Banner tone="warning"><b>Files were not attached.</b> The info@ Gmail script is the old version: paste the updated gmail-bridge.gs into script.google.com and redeploy it (Deploy → Manage deployments → Edit → New version).</Banner> : null}
+      {oldScript ? <Banner tone="warning"><b>The last report went out without its files.</b> The info@ Gmail script must be the updated one: paste gmail-bridge.gs into script.google.com and redeploy it (Deploy → Manage deployments → Edit → New version), then use “Send test now”.</Banner> : null}
       {loading && !data ? <div className="text-[13px]" style={{ color: T.textMuted }}>Loading…</div> : null}
       {data && !data.pending && !list.length ? <div className="rounded-[14px] p-8 text-center text-[13px]" style={{ ...CARD, color: T.textMuted }}>No clients yet — create a placement in Placements first.</div> : null}
 
-      {list.map((a) => <AdvertiserCard key={a.slug} a={a} page={data} country={country} onSaved={reload} show={show} />)}
+      {list.length ? (
+        <section className="space-y-2">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="text-[11px] font-mono uppercase tracking-label" style={{ color: T.textMuted }}>Clients — {list.length} · reports on for {onCount} · live for {liveCount}</h2>
+            <span className="text-[12px]" style={{ color: T.textSecondary }}>New clients start <b>off</b> and in <b>Test</b> mode (reports only to the test address). Switch to Live per client.</span>
+          </div>
+          <ClientList list={list} page={data} country={country} selected={selected} onPick={pick} />
+        </section>
+      ) : null}
+
+      {current ? (
+        <div id="client-settings" className="scroll-mt-4">
+          <AdvertiserCard key={current.slug} a={current} page={data} country={country} onSaved={reload} show={show} />
+        </div>
+      ) : null}
 
       {history.length ? (
         <section className="space-y-2">
-          <h2 className="text-[11px] font-mono uppercase tracking-label" style={{ color: T.textMuted }}>History — last {history.length} report{history.length === 1 ? '' : 's'}</h2>
+          <h2 className="text-[11px] font-mono uppercase tracking-label" style={{ color: T.textMuted }}>History — all clients, last {history.length} report{history.length === 1 ? '' : 's'}</h2>
           <TableBox head={['When', 'Client', 'Period', 'Dates', 'Sent to', 'Kind', 'Result']} minWidth={980}>
             {history.map((h, i) => (
               <tr key={`${h.at}-${i}`} className="border-t" style={{ borderColor: T.borderLight }}>

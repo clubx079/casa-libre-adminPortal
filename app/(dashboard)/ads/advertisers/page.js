@@ -6,7 +6,6 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { T, CARD, PageHeader, Pill, Banner, btnPrimary } from '@/components/automations/ui';
 import { useAdsData, Logo, absLogo } from '@/components/ads/ui';
-import { AdsTabs } from '@/components/ads/tabs';
 import { RANGES, Toggle } from '@/components/ads/AdAnalytics';
 import { COLORS } from '@/components/ads/charts';
 import { COUNTRY_NAMES, COUNTRY_TZ, advertiserSlug, statusNow } from '@/lib/adsAdmin';
@@ -39,7 +38,6 @@ export default function AdvertisersPage() {
 
   return (
     <div className="space-y-5">
-      <AdsTabs active="advertisers" />
       <PageHeader
         title="Advertisers — Clients"
         sub={`Every advertising client on property pages in ${COUNTRY_NAMES[country] || country}. Open one for its full analytics: listings, neighbourhoods, visitors, IPs, accounts and every click.`}

@@ -10,7 +10,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { T, CARD, PageHeader, Pill, Banner, btnSecondary } from '@/components/automations/ui';
 import { useAdsData, adsCall, useToast, Toast, Logo, absLogo } from '@/components/ads/ui';
-import { AdsTabs, TabBar } from '@/components/ads/tabs';
+import { TabBar } from '@/components/ads/tabs';
 import AdAnalytics, { RANGES, SOURCE_OPTIONS, Toggle } from '@/components/ads/AdAnalytics';
 import { Editor, Preview, toForm } from '@/components/ads/editor';
 import CancelAdDialog from '@/components/ads/CancelAdDialog';
@@ -75,7 +75,6 @@ export default function AdPage({ params }) {
   const notFound = base.data && !base.data.pending && !ad;
   return (
     <div className="space-y-5">
-      <AdsTabs active={null} />
       <Link href="/ads" className="inline-block text-[12.5px] underline" style={{ color: T.textSecondary }}>← All placements</Link>
       {base.error ? <Banner>Could not load: {base.error}</Banner> : null}
       {base.data?.pending ? <Banner tone="warning"><b>Advertiser placements are not set up in {COUNTRY_NAMES[country] || 'this country'} yet.</b> Run migrations 031–033 (buyer portal repo).</Banner> : null}

@@ -11,7 +11,7 @@ import { T, CARD, PageHeader, Pill, fmtDate, inputCls, btnPrimary, btnSecondary,
 import { useDialog } from '@/components/Dialog';
 import { useMarkSeen } from '@/components/unread';
 import { unitCap } from '@/lib/devpackCore';
-import { COUNTRY_NAMES, DEV_STATUS, PROJECT_STATUS, SUB_STATUS, INVOICE_STATUS, STAGE_LABEL, fmtUsd, pausedLabel, pausedTone, isDevDeletedProject, invoiceReasonLabel, paymentLabel, outreachContacts, outreachSummary } from '@/lib/devpackAdmin';
+import { COUNTRY_NAMES, DEV_STATUS, PROJECT_STATUS, SUB_STATUS, INVOICE_STATUS, STAGE_LABEL, fmtUsd, pausedLabel, pausedTone, isDevDeletedProject, invoiceReasonLabel, paymentLabel, outreachContacts, outreachSummary, outreachStats } from '@/lib/devpackAdmin';
 import {
   CountryTag, useToast, Toast, Drawer, TableBox, Field, InfoList, Section, Stat, useDevData, devCall, PendingSetup, ResultPanel,
   Pending039, deletePrompt, emailLine, errorText,
@@ -43,6 +43,7 @@ export default function DeveloperAccountsPage() {
   const deletedCount = allDevs.filter((d) => d.status === 'deleted').length;
   // deleted accounts are hidden from the normal list (and from the totals above it)
   const devs = useMemo(() => allDevs.filter((d) => d.status !== 'deleted'), [allDevs]);
+  const contactStats = useMemo(() => outreachStats(devs), [devs]);
   const needle = q.trim().toLowerCase();
   const rows = (showDeleted ? allDevs.filter((d) => d.status === 'deleted') : devs)
     .filter((d) => {
@@ -133,6 +134,14 @@ export default function DeveloperAccountsPage() {
         <Stat label="Past due" value={pastDue} hint="payment failed, 7-day grace" />
         <Stat label="Open bank invoices" value={openInvoices.length} hint={fmtUsd(openInvoices.reduce((s, i) => s + Number(i.amount_usd || 0), 0))} />
         <Stat label="WhatsApp enquiries 30 d" value={enq30} hint="taps on project WhatsApp buttons" />
+      </div>
+
+      {/* their own contacts (developers.outreach_contacts): developers counted once each; unique addresses / numbers below */}
+      <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
+        <Stat label="Developers with email" value={contactStats.withEmail} hint={`${contactStats.uniqueEmails} unique email${contactStats.uniqueEmails === 1 ? '' : 's'}`} />
+        <Stat label="Developers with phone" value={contactStats.withPhone} hint={`${contactStats.uniqueNumbers} unique phone / WhatsApp number${contactStats.uniqueNumbers === 1 ? '' : 's'}`} />
+        <Stat label="With email and phone" value={contactStats.withBoth} hint={`of ${contactStats.total} developers`} />
+        <Stat label="No contact found" value={contactStats.none} hint={contactStats.unchecked ? `${contactStats.unchecked} not checked yet` : 'all developers checked'} />
       </div>
 
       <div className="flex flex-col sm:flex-row gap-2 sm:items-center">

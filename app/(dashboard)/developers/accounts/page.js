@@ -11,7 +11,7 @@ import { T, CARD, PageHeader, Pill, fmtDate, inputCls, btnPrimary, btnSecondary,
 import { useDialog } from '@/components/Dialog';
 import { useMarkSeen } from '@/components/unread';
 import { unitCap } from '@/lib/devpackCore';
-import { COUNTRY_NAMES, DEV_STATUS, PROJECT_STATUS, SUB_STATUS, INVOICE_STATUS, STAGE_LABEL, fmtUsd, pausedLabel, pausedTone, isDevDeletedProject, invoiceReasonLabel, paymentLabel } from '@/lib/devpackAdmin';
+import { COUNTRY_NAMES, DEV_STATUS, PROJECT_STATUS, SUB_STATUS, INVOICE_STATUS, STAGE_LABEL, fmtUsd, pausedLabel, pausedTone, isDevDeletedProject, invoiceReasonLabel, paymentLabel, outreachContacts, outreachSummary } from '@/lib/devpackAdmin';
 import {
   CountryTag, useToast, Toast, Drawer, TableBox, Field, InfoList, Section, Stat, useDevData, devCall, PendingSetup, ResultPanel,
   Pending039, deletePrompt, emailLine, errorText,
@@ -45,7 +45,11 @@ export default function DeveloperAccountsPage() {
   const devs = useMemo(() => allDevs.filter((d) => d.status !== 'deleted'), [allDevs]);
   const needle = q.trim().toLowerCase();
   const rows = (showDeleted ? allDevs.filter((d) => d.status === 'deleted') : devs)
-    .filter((d) => !needle || [d.brand, d.legal_name, d.contact_email, d.userEmail, d.tax_id].filter(Boolean).join(' ').toLowerCase().includes(needle));
+    .filter((d) => {
+      if (!needle) return true;
+      const c = outreachContacts(d);
+      return [d.brand, d.legal_name, d.contact_email, d.userEmail, d.tax_id, ...[...c.emails, ...c.phones, ...c.whatsapp].map((x) => x.value)].filter(Boolean).join(' ').toLowerCase().includes(needle);
+    });
   const subs = devs.map((d) => d.subscription).filter(Boolean);
   const activeSubs = subs.filter((s) => s.status === 'active' || s.status === 'canceling');
   const pastDue = subs.filter((s) => s.status === 'past_due').length;
@@ -142,7 +146,8 @@ export default function DeveloperAccountsPage() {
         </label>
       </div>
 
-      <TableBox head={['Developer', 'Plan', 'Subscription', 'Payment', 'Current period', 'Commitment ends', 'Projects', 'Enquiries 30 d / total', 'Founding']} minWidth={1180}
+      <p className="text-[12px] -mt-2" style={{ color: T.textMuted }}>Their contacts = the developer&apos;s own email / phone / WhatsApp found on its website or official social pages, for the team to contact them. The site never emails or messages these.</p>
+      <TableBox head={['Developer', 'Their contacts', 'Plan', 'Subscription', 'Payment', 'Current period', 'Commitment ends', 'Projects', 'Enquiries 30 d / total', 'Founding']} minWidth={1400}
         empty={loading && !data ? 'Loading…' : rows.length ? null : showDeleted ? 'No deleted accounts.' : 'No developer accounts yet.'}>
         {rows.map((d) => {
           const s = d.subscription;
@@ -151,6 +156,19 @@ export default function DeveloperAccountsPage() {
               <td className="px-4 py-3 max-w-[230px]">
                 <span className="block text-[13px] font-semibold truncate" style={{ color: T.textPrimary }}>{d.brand}</span>
                 <span className="block mt-0.5"><StatusPill map={DEV_STATUS} s={d.status} /></span>
+              </td>
+              <td className="px-4 py-3 max-w-[230px] text-[12px]" style={{ color: T.textBody }}>
+                {(() => {
+                  const c = outreachSummary(d);
+                  if (c.none) return <span style={{ color: T.textMuted }}>—</span>;
+                  return (
+                    <>
+                      {c.email ? <span className="block truncate" title={c.email}>{c.email}</span> : null}
+                      {c.phone ? <span className="block whitespace-nowrap tabular-nums">{c.phone}{c.phoneIsWhatsapp ? <span style={{ color: T.textMuted }}> · WhatsApp</span> : null}</span> : null}
+                      {c.more ? <span className="block text-[11px]" style={{ color: T.textMuted }}>+{c.more} more</span> : null}
+                    </>
+                  );
+                })()}
               </td>
               <td className="px-4 py-3 text-[12.5px]" style={{ color: T.textBody }}>{s ? `${s.planName}${s.term_months > 1 ? ` · ${s.term_months} mo` : ''}` : '—'}{s?.coupon_code ? <span className="block text-[11px] font-mono" style={{ color: T.textMuted }}>{s.coupon_code}</span> : null}{s?.pending_plan_code ? <span className="block text-[11px]" style={{ color: T.warning }}>→ {s.pendingPlanName} at period end</span> : null}</td>
               <td className="px-4 py-3">{s ? <StatusPill map={SUB_STATUS} s={s.status} /> : <span className="text-[12px]" style={{ color: T.textMuted }}>No plan</span>}</td>
@@ -204,6 +222,10 @@ export default function DeveloperAccountsPage() {
               </div>
               <InfoList rows={[['Tax ID', dev.tax_id ? <span key="t" className="font-mono">{dev.tax_id}</span> : '—'], ['Contact', dev.contact_email || dev.userEmail], ['Sales WhatsApp', `${(dev.sales_whatsapp || []).join(', ') || '—'}${plan ? ` (${(dev.sales_whatsapp || []).length} of ${plan.maxWhatsapp})` : ''}`]]} />
             </div>
+
+            <Section title="Their own contacts (for the team)">
+              <OutreachContacts dev={dev} />
+            </Section>
 
             <Section title="Subscription">
               {sub ? (
@@ -304,5 +326,31 @@ export default function DeveloperAccountsPage() {
       {dialog}
       <Toast toast={toast} />
     </div>
+  );
+}
+
+// The developer's own email / phone / WhatsApp / website / social pages, found on its website or official
+// social pages (developers.outreach_contacts, 044). Each item links to the page it was seen on.
+function OutreachContacts({ dev }) {
+  const c = outreachContacts(dev);
+  const link = (href, text) => <a href={href} target="_blank" rel="noreferrer" className="underline break-all" onClick={(e) => e.stopPropagation()}>{text}</a>;
+  const seen = (x) => (x.source_url ? <span className="text-[11px]" style={{ color: T.textMuted }}> · {link(x.source_url, 'seen here')}</span> : null);
+  const list = (items, href) => (items.length ? items.map((x) => <span key={x.value} className="block">{link(href(x.value), x.value)}{x.kind ? <span className="text-[11px]" style={{ color: T.textMuted }}> ({x.kind})</span> : null}{seen(x)}</span>) : '—');
+  const digits = (v) => String(v).replace(/\D/g, '');
+  const rows = [
+    ['Email', list(c.emails, (v) => `mailto:${v}`)],
+    ['WhatsApp', list(c.whatsapp, (v) => `https://wa.me/${digits(v)}`)],
+    ['Phone', list(c.phones, (v) => `tel:${v}`)],
+    ['Website', c.website ? link(c.website, c.website) : '—'],
+    c.instagram ? ['Instagram', link(c.instagram, c.instagram)] : null,
+    c.facebook ? ['Facebook', link(c.facebook, c.facebook)] : null,
+    c.note ? ['Note', c.note] : null,
+    c.checked_at ? ['Checked', fmtDate(c.checked_at)] : null,
+  ].filter(Boolean);
+  return (
+    <>
+      <InfoList rows={rows} />
+      <p className="mt-2 text-[11.5px]" style={{ color: T.textMuted }}>From the developer&apos;s own website or official social pages. Only for the team; the site never emails or messages these.</p>
+    </>
   );
 }

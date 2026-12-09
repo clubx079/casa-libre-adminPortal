@@ -232,6 +232,7 @@ import { paymentLabel, isImportedDeveloper } from '../lib/devpackAdmin.js';
 it('paymentLabel: Free for imported developers, else bank / card', () => {
   const sub = { payment_method: 'bank' };
   expect(paymentLabel(sub, { review_note: 'Imported from Tu Lugar (not claimed yet)' })).toBe('Free');
+  expect(paymentLabel(sub, { review_note: 'Imported from public developer pages (not claimed yet)' })).toBe('Free');
   expect(paymentLabel(sub, { review_note: 'Importado de Tu Lugar para pruebas (sandbox)' })).toBe('Free');
   expect(paymentLabel(sub, { review_note: null })).toBe('Bank transfer');
   expect(paymentLabel({ payment_method: 'card' }, {})).toBe('Card');

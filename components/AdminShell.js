@@ -16,7 +16,6 @@ const GROUPS = [
     ['/quarantine', 'Quarantine', 'shield'],
     ['/partners', 'Partners', 'users'],
     ['/leads', 'Leads', 'users'],
-    ['/lead-finder', 'Lead Finder', 'users'],
   ] },
   { key: 'inbox', label: 'Inbox & support', icon: 'chat', items: [
     ['/inbox', 'Inbox', 'chat'],

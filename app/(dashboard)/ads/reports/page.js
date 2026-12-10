@@ -211,10 +211,15 @@ function AdvertiserCard({ a, page, country, onSaved, show }) {
           </div>
           <div className="flex flex-wrap gap-4 text-[13px]">
             <span style={{ color: T.textSecondary }}>Report language:</span>
-            {[['es', 'Spanish'], ['en', 'English']].map(([k, l]) => (
+            {[['es', 'Spanish'], ['en', 'English'], ['both', 'Spanish + English']].map(([k, l]) => (
               <label key={k} className="inline-flex items-center gap-1.5 cursor-pointer"><input type="radio" name={`lang-${a.slug}`} checked={form.lang === k} onChange={() => set('lang')(k)} />{l}</label>
             ))}
           </div>
+          {form.lang === 'both' ? (
+            <div className="text-[11.5px]" style={{ color: T.textSecondary }}>
+              The email and the CSV are in Spanish; {form.format === 'csv' ? 'pick PDF or PDF + CSV to also attach' : 'it attaches'} a Spanish PDF and an English PDF (same numbers). Download gives the Spanish file.
+            </div>
+          ) : null}
         </Box>
 
         <Box title="What to include" sub="Totals only. Visitor IPs, emails, phones, names and the click log are never included; our own team's visits (Pakistan) are left out.">
